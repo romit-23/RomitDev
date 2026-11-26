@@ -1,8 +1,8 @@
 import { Geometry, Mesh, Program, RenderTarget, type OGLRenderingContext, type Renderer } from "ogl";
 
 /**
- * The wave field shared by RippleDistortion (bends a texture) and RippleField (the page-wide layer),
- * adapted from React Bits (reactbits.dev/animations/ripple-distortion).
+ * The wave field behind RippleField (the page-wide ripple layer), adapted from
+ * React Bits Ripple Distortion (reactbits.dev/animations/ripple-distortion).
  *
  * Each pointer step drops an expanding ring into a low-resolution displacement texture; a composite
  * pass then reads that texture. Frames are drawn on demand: the loop runs only while rings are alive.
