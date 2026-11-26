@@ -44,8 +44,13 @@ export const getLenis = () => lenis;
 export function scrollToId(id: string, smooth = true) {
   const el = document.getElementById(id);
   if (!el) return;
-  // Lenis already honours html { scroll-padding-top } (the header height), so no extra offset.
-  if (lenis) lenis.scrollTo(el, { immediate: !smooth, force: true });
+  // Land just under the fixed header (html { scroll-padding-top }). The target is rounded to a whole
+  // pixel: Lenis 1.3 ends a glide when Math.round(value) === Math.round(target), which never happens
+  // for a target ending in exactly .5, and the unfinished glide then holds the page in place.
+  if (lenis) {
+    const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    lenis.scrollTo(Math.round(el.getBoundingClientRect().top + lenis.animatedScroll - padding), { immediate: !smooth, force: true });
+  }
   else el.scrollIntoView({ behavior: smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" });
 }
 

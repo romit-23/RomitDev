@@ -585,3 +585,48 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
   /* Two buttons per row: tighter padding so label and icon fit at 320px. */
   .contact-actions .btn { padding-inline: 14px; gap: 8px; }
 }
+
+/* ------------------------------------------------------------------
+   Opening: Scroll Expand (React Bits, adapted), run in reverse.
+   The first screen is the R·A logo; scrolling zooms through its
+   orange dot, which opens into the hero.
+   ------------------------------------------------------------------ */
+/* Whole-pixel height keeps every section below on whole-pixel offsets (see scrollToId in lib/smooth.ts). */
+.scroll-expand-track { position: relative; height: calc(100svh * var(--se-length, 2.45)); height: round(calc(100svh * var(--se-length, 2.45)), 1px); }
+.scroll-expand-stage { position: sticky; top: 0; height: 100svh; overflow: hidden; }
+/* No will-change: transform here, so the letters re-rasterise sharp as they zoom instead of scaling up a small bitmap. */
+.scroll-expand-backdrop { position: absolute; inset: 0; pointer-events: none; }
+/* Until the first scroll frame sets it, the window is closed, so the hero never flashes over the logo. */
+.scroll-expand-frame { position: absolute; inset: 0; clip-path: circle(0px at 50% 50%); will-change: clip-path; background: var(--paper); }
+/* Fully open: the paper behind the hero goes, so the page-wide ripples show through it like every other section. */
+.scroll-expand-frame[data-open="true"] { background: none; }
+.scroll-expand-media { position: absolute; inset: 0; will-change: transform; }
+/* The window starts as the logo's orange dot: this cover fills it, then clears as it opens. */
+.scroll-expand-cover { position: absolute; inset: 0; background: var(--signal); pointer-events: none; animation: se-dot-in .6s var(--ease) .5s backwards; }
+@keyframes se-dot-in { from { opacity: 0; } }
+.motion-paused .scroll-expand-cover { animation: none; }
+.scroll-expand-probe { position: absolute; top: 0; left: 0; width: 0; height: 100svh; visibility: hidden; pointer-events: none; }
+.scroll-expand-hint { position: absolute; left: 0; right: 0; bottom: clamp(18px, 4vh, 40px); display: flex; flex-direction: column; align-items: center; gap: 10px; font: 500 0.6875rem/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); pointer-events: none; }
+.scroll-expand-hint .scroll-line { height: 44px; }
+
+.landing { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(18px, 3.5vh, 36px); padding: var(--header) var(--gutter) 0; color: var(--ink); }
+.landing-mark { display: flex; align-items: baseline; font-size: clamp(7.5rem, 30vw, 26rem); line-height: .8; letter-spacing: -.05em; }
+.landing-r { font-family: var(--font-display); font-weight: 650; }
+.landing-a { font-family: var(--font-serif); font-style: italic; font-weight: 400; letter-spacing: -.02em; padding-right: .04em; }
+.landing-dot { flex: none; width: .17em; height: .17em; margin: 0 .07em 0 .05em; border-radius: 50%; visibility: hidden; }
+.landing-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; font: 500 0.75rem/1.4 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); text-align: center; }
+.landing-sep { width: 32px; height: 1px; background: currentColor; }
+@media (max-width: 600px) { .landing-mark { font-size: 44vw; } .landing-sep { display: none; } .landing-caption { flex-direction: column; gap: 4px; } }
+
+/* Static (reduced motion, or a hero taller than the screen): no landing, the hero as a normal section. */
+.scroll-expand.is-static .scroll-expand-track { height: auto; }
+.scroll-expand.is-static .scroll-expand-stage { position: relative; height: auto; overflow: visible; }
+.scroll-expand.is-static .scroll-expand-backdrop, .scroll-expand.is-static .scroll-expand-cover { display: none; }
+.scroll-expand.is-static .scroll-expand-frame, .scroll-expand.is-static .scroll-expand-media { position: relative; clip-path: none; }
+
+/* Page-wide ripples (RippleField): a fixed layer between each section's background and its content,
+   so ripples run through the whole page, top to bottom, but text and controls always sit above them.
+   Sections paint their backgrounds without forming stacking contexts; their children are lifted above the layer. */
+.ripple-field { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+.ripple-field-canvas { display: block; width: 100%; height: 100%; }
+:where(main > section, main > .marquee, .footer) > * { position: relative; z-index: 2; }

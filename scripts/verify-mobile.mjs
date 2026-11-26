@@ -32,8 +32,9 @@ function layoutProblems() {
   const transparent = el => { for (let n = el; n && n !== document.body; n = n.parentElement) if (parseFloat(getComputedStyle(n).opacity) < 0.05) return true; return false; };
   // Only what is on screen now: elements further down may still sit in their pre-animation positions.
   const visible = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && s.visibility !== 'hidden' && !transparent(el) && s.display !== 'none' && !el.closest('[aria-hidden="true"], .cursor'); };
-  // Intentionally wider than the screen: marquee loop, sideways gallery track, giant hero/footer type in their masks.
-  const allowedWide = el => el.closest('.marquee, .gallery-track, .hero-name, .footer-giant, .gallery-stage');
+  // Intentionally wider than the screen: marquee loop, sideways gallery track, giant hero/footer type in their masks,
+  // and the interlude's zoomed media (scaled up inside its clipped frame while it opens).
+  const allowedWide = el => el.closest('.marquee, .gallery-track, .hero-name, .footer-giant, .gallery-stage, .scroll-expand-media');
   const label = el => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 28)}"`;
 
   if (document.documentElement.scrollWidth > vw + 1) problems.push(`page scrolls sideways (${document.documentElement.scrollWidth}px > ${vw}px)`);

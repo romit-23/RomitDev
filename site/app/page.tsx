@@ -6,7 +6,9 @@ import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, Check, Code2, Command, C
 import { Dialog as DialogPrimitive } from "radix-ui";
 import Cursor from "@/components/cursor";
 import DotField from "@/components/dot-field";
+import HeroExpand from "@/components/hero-expand";
 import ProjectDiagram, { Pulse } from "@/components/project-diagram";
+import RippleField from "@/components/ripple-field";
 import Scramble from "@/components/scramble";
 import { Github, Linkedin } from "@/components/social-icons";
 import { lockScroll, scrollToId } from "@/lib/smooth";
@@ -154,14 +156,15 @@ function CommandPalette({ open, onOpenChange, items }: { open: boolean; onOpenCh
 /* Hero                                                                */
 /* ------------------------------------------------------------------ */
 
-function Letters({ text, delay, still }: { text: string; delay: number; still: boolean }) {
-  return <>{text.split("").map((c, i) => <motion.span key={i} className="ch" initial={still ? false : { y: "105%" }} animate={{ y: "0%" }} transition={{ duration: 1, ease, delay: delay + i * 0.045 }}>{c}</motion.span>)}</>;
+function Letters({ text, delay, still, ready }: { text: string; delay: number; still: boolean; ready: boolean }) {
+  return <>{text.split("").map((c, i) => <motion.span key={i} className="ch" initial={still ? false : { y: "105%" }} animate={{ y: ready ? "0%" : "105%" }} transition={still ? { duration: 0 } : { duration: 1, ease, delay: delay + i * 0.045 }}>{c}</motion.span>)}</>;
 }
 
-function Hero({ still }: { still: boolean }) {
-  const fade = (d: number) => ({ initial: still ? false : { opacity: 0, y: 14 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.8, ease, delay: d } }) as const;
+/** `ready`: the landing zoom has opened far enough to read the hero, so its intro plays now. */
+function Hero({ still, ready }: { still: boolean; ready: boolean }) {
+  const fade = (d: number) => ({ initial: still ? false : { opacity: 0, y: 14 }, animate: ready ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }, transition: still ? { duration: 0 } : { duration: 0.8, ease, delay: d } }) as const;
   return (
-    <section id="home" className="hero" data-tone="light">
+    <div className="hero">
       <DotField still={still} />
       <div className="wrap hero-inner">
         <motion.div className="hero-meta" {...fade(0.05)}>
@@ -170,8 +173,8 @@ function Hero({ still }: { still: boolean }) {
           <a href="#experience">Currently at {profile.current}<ArrowUpRight size={13} aria-hidden="true" /></a>
         </motion.div>
         <h1 className="hero-name" aria-label={profile.name}>
-          <span className="line" aria-hidden="true"><span className="sans"><Letters text="Romit" delay={0.15} still={still} /></span></span>
-          <span className="line line-2" aria-hidden="true"><span className="serif"><Letters text="Addagatla" delay={0.35} still={still} /></span><motion.span className="hero-stop" initial={still ? false : { scale: 0 }} animate={{ scale: 1 }} transition={{ duration: 0.6, ease, delay: 0.95 }} /></span>
+          <span className="line" aria-hidden="true"><span className="sans"><Letters text="Romit" delay={0.15} still={still} ready={ready} /></span></span>
+          <span className="line line-2" aria-hidden="true"><span className="serif"><Letters text="Addagatla" delay={0.35} still={still} ready={ready} /></span><motion.span className="hero-stop" initial={still ? false : { scale: 0 }} animate={{ scale: ready ? 1 : 0 }} transition={still ? { duration: 0 } : { duration: 0.6, ease, delay: 0.95 }} /></span>
         </h1>
         <div className="hero-foot">
           <motion.p className="hero-desc" {...fade(0.8)}>{profile.heroLines[0]}<br />{profile.heroLines[1]}</motion.p>
@@ -182,7 +185,7 @@ function Hero({ still }: { still: boolean }) {
           <motion.a href="#about" className="scroll-cue" aria-label="Scroll to about" {...fade(1)}><span className="scroll-line" /><span>Scroll</span></motion.a>
         </div>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -426,11 +429,12 @@ export default function Home() {
     <a className="skip-link" href="#main">Skip to content</a>
     <motion.div className="scroll-progress" style={{ scaleX: still ? scrollYProgress : progress }} aria-hidden="true" />
     <Cursor disabled={reduce} />
+    {!reduce && <RippleField still={still} />}
     <Header onPalette={() => setPalette(true)} still={still} />
     <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} />
 
     <main id="main">
-      <Hero still={still} />
+      <HeroExpand still={still} reduce={reduce}>{ready => <Hero still={still} ready={ready} />}</HeroExpand>
       <Marquee still={still} />
       <About />
       <Work pinned={pinned} onOpen={(p, el) => { trigger.current = el; setSelected(p); }} onFocusPanel={focusPanel} />
