@@ -592,10 +592,12 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
    orange dot, which opens into the hero.
    ------------------------------------------------------------------ */
 /* Whole-pixel height keeps every section below on whole-pixel offsets (see scrollToId in lib/smooth.ts). */
-.scroll-expand-track { position: relative; height: calc(100svh * var(--se-length, 2.45)); height: round(calc(100svh * var(--se-length, 2.45)), 1px); }
-.scroll-expand-stage { position: sticky; top: 0; height: 100svh; overflow: hidden; }
+/* --se-extra: how much taller than the screen the content is (0 when it fits). The stage grows by it and the
+   track grows with it, so the pinned zoom keeps its length; the landing and hint stay on the first screen. */
+.scroll-expand-track { position: relative; height: calc(100svh * var(--se-length, 2.45) + var(--se-extra, 0px)); height: round(calc(100svh * var(--se-length, 2.45) + var(--se-extra, 0px)), 1px); }
+.scroll-expand-stage { position: sticky; top: 0; height: calc(100svh + var(--se-extra, 0px)); overflow: hidden; }
 /* No will-change: transform here, so the letters re-rasterise sharp as they zoom instead of scaling up a small bitmap. */
-.scroll-expand-backdrop { position: absolute; inset: 0; pointer-events: none; }
+.scroll-expand-backdrop { position: absolute; inset: 0 0 var(--se-extra, 0px); pointer-events: none; }
 /* Until the first scroll frame sets it, the window is closed, so the hero never flashes over the logo. */
 .scroll-expand-frame { position: absolute; inset: 0; clip-path: circle(0px at 50% 50%); will-change: clip-path; background: var(--paper); }
 /* Fully open: the paper behind the hero goes, so the page-wide ripples show through it like every other section. */
@@ -606,7 +608,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 @keyframes se-dot-in { from { opacity: 0; } }
 .motion-paused .scroll-expand-cover { animation: none; }
 .scroll-expand-probe { position: absolute; top: 0; left: 0; width: 0; height: 100svh; visibility: hidden; pointer-events: none; }
-.scroll-expand-hint { position: absolute; left: 0; right: 0; bottom: clamp(18px, 4vh, 40px); display: flex; flex-direction: column; align-items: center; gap: 10px; font: 500 0.6875rem/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); pointer-events: none; }
+.scroll-expand-hint { position: absolute; left: 0; right: 0; bottom: calc(var(--se-extra, 0px) + clamp(18px, 4vh, 40px)); display: flex; flex-direction: column; align-items: center; gap: 10px; font: 500 0.6875rem/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); pointer-events: none; }
 .scroll-expand-hint .scroll-line { height: 44px; }
 
 .landing { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(18px, 3.5vh, 36px); padding: var(--header) var(--gutter) 0; color: var(--ink); }

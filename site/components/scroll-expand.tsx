@@ -15,7 +15,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
  * - The zoom is exponential (constant perceived speed), and ends exactly when the window covers the
  *   farthest corner of the screen.
  * - `onReveal` fires once the window is wide enough to read the content (so it can play its intro).
- * - `enabled={false}` (reduced motion), or content taller than one screen (short landscape phones),
+ * - Content up to a quarter-screen taller than the window gets a taller stage instead of losing the zoom.
+ * - `enabled={false}` (reduced motion), or content much taller than one screen (short landscape phones),
  *   skips the landing and renders the content as a normal section.
  */
 
@@ -60,13 +61,21 @@ export default function ScrollExpand({
   const onRevealRef = useRef(onReveal);
   onRevealRef.current = onReveal;
 
-  // Content taller than one screen can't sit in a 100svh sticky stage.
-  const [tooTall, setTooTall] = useState(false);
+  // Content a little taller than the screen (a laptop browser window with toolbars) keeps the zoom:
+  // the stage grows by the overflow (`extra`), the landing stays one screen tall, and the rest of the
+  // content scrolls into view once the stage lets go. Much taller content (short landscape phones)
+  // can't be pinned usefully, so it falls back to a normal section.
+  const [fit, setFit] = useState({ tooTall: false, extra: 0 });
+  const { tooTall, extra } = fit;
   const active = enabled && !tooTall;
   useLayoutEffect(() => {
     const el = mediaRef.current?.firstElementChild as HTMLElement | null, probe = probeRef.current;
     if (!el || !probe) return;
-    const measure = () => setTooTall(el.scrollHeight > probe.offsetHeight + 1);
+    const measure = () => {
+      const screen = probe.offsetHeight, over = el.scrollHeight - screen;
+      const next = over > screen * 0.25 ? { tooTall: true, extra: 0 } : { tooTall: false, extra: over > 1 ? Math.ceil(over) : 0 };
+      setFit(prev => (prev.tooTall === next.tooTall && prev.extra === next.extra ? prev : next));
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el); ro.observe(probe);
@@ -138,10 +147,12 @@ export default function ScrollExpand({
       if (p >= 0.4) reveal();
     };
 
+    // Scroll distances are in screen heights; the stage itself can be taller (see `extra`).
+    const screenH = () => probeRef.current?.offsetHeight || stage.clientHeight;
     let raf = 0;
     const read = () => {
       raf = 0;
-      const span = stage.clientHeight * Math.max(0.01, opts.current.scrollDistance);
+      const span = screenH() * Math.max(0.01, opts.current.scrollDistance);
       apply(clamp(-track.getBoundingClientRect().top / span, 0, 1));
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(read); };
@@ -150,7 +161,7 @@ export default function ScrollExpand({
     // Keyboard focus landing in the content while the window is still small: jump to where it is fully open.
     const onFocus = () => {
       if (Number(stage.dataset.progress) < 1) {
-        const end = track.getBoundingClientRect().top + window.scrollY + stage.clientHeight * opts.current.scrollDistance;
+        const end = track.getBoundingClientRect().top + window.scrollY + screenH() * opts.current.scrollDistance;
         window.scrollTo(0, Math.ceil(end));
       }
     };
@@ -170,7 +181,7 @@ export default function ScrollExpand({
     };
   }, [active]);
 
-  const style = { "--se-length": 1 + Math.max(0, scrollDistance) + Math.max(0, holdDistance) } as CSSProperties;
+  const style = { "--se-length": 1 + Math.max(0, scrollDistance) + Math.max(0, holdDistance), "--se-extra": `${active ? extra : 0}px` } as CSSProperties;
   return (
     <div className={`scroll-expand ${active ? "" : "is-static"} ${className}`.replace(/\s+/g, " ").trim()} style={style}>
       <div ref={trackRef} className="scroll-expand-track">

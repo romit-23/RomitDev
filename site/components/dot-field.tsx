@@ -26,10 +26,11 @@ export default function DotField({ still }: { still: boolean }) {
     };
     readColours();
 
+    // Size by layout box, not getBoundingClientRect: the hero is scaled during the opening zoom,
+    // and a transform neither changes the layout box nor fires the ResizeObserver.
     const resize = () => {
-      const r = canvas.getBoundingClientRect();
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      w = r.width; h = r.height;
+      w = canvas.offsetWidth; h = canvas.offsetHeight;
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (still) draw();
@@ -37,9 +38,9 @@ export default function DotField({ still }: { still: boolean }) {
 
     const draw = () => {
       ctx.clearRect(0, 0, w, h);
-      // Ease the pointer so the field trails it rather than snapping.
-      pointer.x += (pointer.tx - pointer.x) * 0.12;
-      pointer.y += (pointer.ty - pointer.y) * 0.12;
+      // Follow the pointer tightly so the field stays under the cursor.
+      pointer.x += (pointer.tx - pointer.x) * 0.5;
+      pointer.y += (pointer.ty - pointer.y) * 0.5;
       const R = Math.min(220, Math.max(140, w * 0.14));
       for (let y = GAP / 2; y < h; y += GAP) {
         for (let x = GAP / 2; x < w; x += GAP) {
@@ -70,8 +71,10 @@ export default function DotField({ still }: { still: boolean }) {
 
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+      // Map screen pixels into the canvas's own (unscaled) coordinates.
       const r = canvas.getBoundingClientRect();
-      pointer.tx = e.clientX - r.left; pointer.ty = e.clientY - r.top;
+      if (!r.width || !r.height) return;
+      pointer.tx = (e.clientX - r.left) * (w / r.width); pointer.ty = (e.clientY - r.top) * (h / r.height);
       if (pointer.x < -1000) { pointer.x = pointer.tx; pointer.y = pointer.ty; }
     };
     const onLeave = () => { pointer.tx = -9999; pointer.ty = -9999; };
