@@ -69,8 +69,8 @@ type Props = {
 
 export default function RippleField({
   still = false, skip,
-  brushSize = 140, rings = 4, spread = 5, fade = 2.2, spacing = 18, clickStrength = 2.2,
-  tint = "#ff4d12", tintAmount = 0.3, highlightColor = "#ffffff", glint = 0.55, shadeColor = "#0e0e0d", shadow = 0.1,
+  brushSize = 105, rings = 4, spread = 5, fade = 2.2, spacing = 18, clickStrength = 2.2,
+  tint = "#ff4d12", tintAmount = 0.375, highlightColor = "#ffffff", glint = 0.6875, shadeColor = "#0e0e0d", shadow = 0.125,
   quality = "low",
 }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
