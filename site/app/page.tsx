@@ -42,8 +42,12 @@ function useMedia(query: string) {
   return match;
 }
 
-/** Ripples only on the landing section (the logo zoom and the hero), with the original look; elsewhere they don't start and fade out at its edge. */
-const landingRipples = { selector: "#home", brushSize: 140, tintAmount: 0.3, glint: 0.55, shadow: 0.1 };
+/**
+ * Ripples only on the landing section (the logo zoom and the hero), with the original look; elsewhere
+ * they don't start and fade out at its edge. Once the zoom has opened into the hero, rings are 30% smaller.
+ */
+const heroOpen = () => document.querySelector<HTMLElement>("#home .scroll-expand-frame")?.dataset.open === "true";
+const landingRipples = { selector: "#home", brushSize: () => (heroOpen() ? 98 : 140), tintAmount: 0.3, glint: 0.55, shadow: 0.1 };
 const outsideLanding = (x: number, y: number) => {
   const r = document.getElementById("home")?.getBoundingClientRect();
   return !r || x < r.left || x > r.right || y < r.top || y > r.bottom;
@@ -437,7 +441,7 @@ export default function Home() {
     <a className="skip-link" href="#main">Skip to content</a>
     <motion.div className="scroll-progress" style={{ scaleX: still ? scrollYProgress : progress }} aria-hidden="true" />
     <Cursor disabled={reduce} />
-    <DotGrid dotSize={3} gap={22} proximity={140} opacity={0.55} paused={still} intro={!still} />
+    <DotGrid dotSize={3} gap={22} proximity={140} opacity={0.69} paused={still} intro={!still} />
     {!reduce && finePointer && <RippleField still={still} skip={outsideLanding} zone={landingRipples} tintAmount={0} glint={0} shadow={0} />}
     <Header onPalette={() => setPalette(true)} still={still} />
     <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} />

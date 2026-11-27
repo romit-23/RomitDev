@@ -81,7 +81,7 @@ type Props = {
   shadow?: number;
   quality?: Quality;
   /** An element whose area gets its own ring size and strength. */
-  zone?: { selector: string; brushSize: number; tintAmount: number; glint: number; shadow: number };
+  zone?: { selector: string; brushSize: number | (() => number); tintAmount: number; glint: number; shadow: number };
 };
 
 export default function RippleField({
@@ -158,7 +158,8 @@ export default function RippleField({
     // Rings started over the zone take its brush size.
     const brushAt = (x: number, y: number) => {
       const z = zoneRef.current;
-      return z && inZone(x, y) ? { ...config.current, brushSize: z.brushSize } : config.current;
+      if (!z || !inZone(x, y)) return config.current;
+      return { ...config.current, brushSize: typeof z.brushSize === "function" ? z.brushSize() : z.brushSize };
     };
     const loop = onDemandLoop(
       delta => { const alive = field.step(delta, config.current.fade); render(); return alive; },
