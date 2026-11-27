@@ -17,7 +17,7 @@
   --signal: #ff4d12; --signal-deep: #e23f08;
   /* Fixed colours that never flip with the theme (text on orange, the paper sheet in a diagram). */
   --black: #0e0e0d; --white: #f1efe9;
-  --field-ink: 14,14,13; --field-signal: 255,77,18;
+  --grid-dot: #8a877e; --grid-active: #ff4d12;
   --wrap: 1360px; --gutter: clamp(16px, 4vw, 56px); --header: 72px;
   --ease: cubic-bezier(.2,.8,.2,1);
   /* shadcn primitives */
@@ -34,7 +34,6 @@
   --ink: #f1efe9; --ink-2: #cbc8be; --ink-3: #9a978d;
   --rule: #f1efe91f; --rule-strong: #f1efe93d;
   --night: #161614; --night-2: #1e1e1b; --night-3: #282824; --night-rule: #f1efe91c;
-  --field-ink: 241,239,233;
   --destructive: #ff8a65;
 }
 /* The contact band is orange in both themes, so it keeps the light-theme ink inside. */
@@ -169,7 +168,6 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 
 /* Hero */
 .hero { position: relative; min-height: 100svh; display: flex; align-items: stretch; padding-top: var(--header); overflow: clip; isolation: isolate; }
-.dot-field { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; mask-image: radial-gradient(120% 90% at 70% 40%, #000 30%, transparent 85%); }
 .hero-inner { display: flex; flex-direction: column; justify-content: space-between; gap: 32px; padding-block: 28px 32px; min-height: calc(100svh - var(--header)); }
 .hero-meta { display: flex; flex-wrap: wrap; gap: 10px 28px; font: 500 0.7813rem/1.4 var(--font-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
 .hero-meta span, .hero-meta a { display: inline-flex; align-items: center; gap: 8px; }
@@ -600,7 +598,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .scroll-expand-backdrop { position: absolute; inset: 0 0 var(--se-extra, 0px); pointer-events: none; }
 /* Until the first scroll frame sets it, the window is closed, so the hero never flashes over the logo. */
 .scroll-expand-frame { position: absolute; inset: 0; clip-path: circle(0px at 50% 50%); will-change: clip-path; background: var(--paper); }
-/* Fully open: the paper behind the hero goes, so the page-wide ripples show through it like every other section. */
+/* Fully open: the paper behind the hero goes, so the page-wide dot grid shows through it like every other section. */
 .scroll-expand-frame[data-open="true"] { background: none; }
 .scroll-expand-media { position: absolute; inset: 0; will-change: transform; }
 /* The window starts as the logo's orange dot: this cover fills it, then clears as it opens. */
@@ -626,9 +624,13 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .scroll-expand.is-static .scroll-expand-backdrop, .scroll-expand.is-static .scroll-expand-cover { display: none; }
 .scroll-expand.is-static .scroll-expand-frame, .scroll-expand.is-static .scroll-expand-media { position: relative; clip-path: none; }
 
-/* Page-wide ripples (RippleField): a fixed layer between each section's background and its content,
-   so ripples run through the whole page, top to bottom, but text and controls always sit above them.
+/* Page-wide dot grid (DotGrid): a fixed layer between each section's background and its content,
+   so the grid runs through the whole page, top to bottom, but text and controls always sit above it.
    Sections paint their backgrounds without forming stacking contexts; their children are lifted above the layer. */
+.dot-grid { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+.dot-grid__canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
+/* Landing-section ripples (RippleField): the same kind of fixed layer, drawn over the dot grid. */
 .ripple-field { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 .ripple-field-canvas { display: block; width: 100%; height: 100%; }
 :where(main > section, main > .marquee, .footer) > * { position: relative; z-index: 2; }
+

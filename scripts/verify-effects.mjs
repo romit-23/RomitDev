@@ -1,6 +1,5 @@
-// Browser checks for the React Bits effects: Scroll Expand run in reverse (a logo landing that zooms
-// through its orange dot into the hero) and the page-wide Ripple Distortion layer, which runs the whole
-// page under the content. Run against `npm run preview`:
+// Browser checks for the opening effect: React Bits' Scroll Expand run in reverse (a logo landing that
+// zooms through its orange dot into the hero). Run against `npm run preview`:
 //   PORTFOLIO_URL=http://localhost:4173/MyPortfolio npm run verify:effects
 // Screenshots are written to outputs/effects/.
 import assert from 'node:assert/strict';
@@ -11,6 +10,8 @@ import { chromium, expect } from '@playwright/test';
 const base = (process.env.PORTFOLIO_URL || 'http://localhost:4173/MyPortfolio').replace(/\/$/, '');
 const outDir = new URL('../outputs/effects/', import.meta.url);
 await fs.mkdir(outDir, { recursive: true });
+const sweep = async (page, box, steps = 24) => { for (let i = 0; i <= steps; i++) await page.mouse.move(box.x + box.width * (0.25 + 0.5 * i / steps), box.y + box.height * (0.5 + 0.15 * Math.sin(i / 3))); };
+const ripple = page => page.evaluate(() => ({ ...document.querySelector('.ripple-field')?.dataset }));
 const shot = name => fileURLToPath(new URL(name, outDir));
 const launch = args => chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH, headless: true, args } : { channel: 'chrome', headless: true, args });
 const browser = await launch([]);
@@ -30,13 +31,11 @@ const open = async (ctxOptions, tag) => {
   return { ctx, page };
 };
 const progress = page => page.evaluate(() => Number(document.querySelector('#home .scroll-expand-stage').dataset.progress));
-const field = page => page.evaluate(() => ({ ...document.querySelector('.ripple-field')?.dataset }));
 const headerTone = page => page.evaluate(() => /tone-(\w+)/.exec(document.querySelector('.site-header').className)[1]);
 // Scroll to an offset from the top of the page (the opening track starts at 0) and let the frame settle.
 const scrollToY = async (page, y) => { await page.evaluate(y => scrollTo(0, y), y); await page.waitForTimeout(700); };
 // Where the zoom is fully open: 1.3 stage heights into the track (a hair past, for rounding).
 const openY = page => page.evaluate(() => Math.ceil(document.querySelector('.scroll-expand-stage').clientHeight * 1.3) + 2);
-const sweep = async (page, box, steps = 24) => { for (let i = 0; i <= steps; i++) await page.mouse.move(box.x + box.width * (0.25 + 0.5 * i / steps), box.y + box.height * (0.5 + 0.15 * Math.sin(i / 3))); };
 const zoomState = page => page.evaluate(() => {
   const b = document.querySelector('.scroll-expand-backdrop'), f = document.querySelector('.scroll-expand-frame'), c = document.querySelector('.scroll-expand-cover');
   const m = /circle\(([\d.]+)px at ([\d.]+)px ([\d.]+)px\)/.exec(f.style.clipPath);
@@ -79,7 +78,6 @@ try {
   await expect(page.getByRole('region', { name: 'Introduction' })).toHaveCount(1);
   assert.equal(await page.locator('#home .scroll-expand-backdrop[aria-hidden="true"] .landing-mark').count(), 1, 'logo landing is decorative');
   assert.equal(await page.locator('#home .scroll-expand-frame .scroll-expand-media .hero h1.hero-name').count(), 1, 'hero sits in the zoom window');
-  assert.equal(await page.locator('.ripple-distortion').count(), 0, 'no separate poster any more');
   const dims = await page.evaluate(() => { const t = document.querySelector('.scroll-expand-track'), s = document.querySelector('.scroll-expand-stage'); return { track: t.offsetHeight, stage: s.offsetHeight, pos: getComputedStyle(s).position, vh: innerHeight }; });
   assert.equal(dims.pos, 'sticky');
   assert.equal(dims.stage, dims.vh);
@@ -129,56 +127,43 @@ try {
   await page.evaluate(() => document.activeElement.blur());
   checks.push('Focusing a hero link from the logo screen opens the hero');
 
-  // Page-wide ripple layer: fixed, full-screen, click-through, between section backgrounds and content.
+  // Page-wide dot grid: fixed, full-screen, click-through, between section backgrounds and content.
+  assert.equal(await page.locator('.ripple-distortion').count(), 0, 'no separate ripple poster');
   const layer = await page.evaluate(() => {
-    const m = document.querySelector('.ripple-field'), c = m.querySelector('canvas'), s = getComputedStyle(m);
+    const m = document.querySelector('.dot-grid'), c = m.querySelector('canvas'), s = getComputedStyle(m);
     const sections = [...document.querySelectorAll('main > section, main > .marquee, .footer')];
     return {
-      ripple: m.dataset.ripple, pos: s.position, pe: s.pointerEvents, z: Number(s.zIndex), header: Number(getComputedStyle(document.querySelector('.site-header')).zIndex),
-      w: c.clientWidth, h: c.clientHeight, vw: document.documentElement.clientWidth, vh: innerHeight,
-      // Sections paint their backgrounds in the root context (no stacking context of their own)…
+      pos: s.position, pe: s.pointerEvents, z: Number(s.zIndex), header: Number(getComputedStyle(document.querySelector('.site-header')).zIndex),
+      w: c.clientWidth, h: c.clientHeight, vw: document.documentElement.clientWidth, vh: innerHeight, gl: !!c.getContext('webgl2'),
       flat: sections.every(el => { const st = getComputedStyle(el); return st.zIndex === 'auto' && st.transform === 'none' && st.isolation !== 'isolate' && st.opacity === '1'; }),
-      // …and every piece of content is lifted above the layer.
       lifted: sections.every(el => [...el.children].every(ch => Number(getComputedStyle(ch).zIndex) > Number(s.zIndex))),
     };
   });
-  assert.equal(layer.ripple, 'webgl');
-  assert.deepEqual({ pos: layer.pos, pe: layer.pe, w: layer.w, h: layer.h }, { pos: 'fixed', pe: 'none', w: layer.vw, h: layer.vh });
-  assert(layer.z < layer.header, 'ripples stay under the header');
-  assert(layer.flat, 'section backgrounds sit below the ripple layer');
-  assert(layer.lifted, 'all section content sits above the ripple layer');
+  assert.deepEqual({ pos: layer.pos, pe: layer.pe, w: layer.w, h: layer.h, gl: layer.gl }, { pos: 'fixed', pe: 'none', w: layer.vw, h: layer.vh, gl: true });
+  assert(layer.z < layer.header, 'the grid stays under the header');
+  assert(layer.flat, 'section backgrounds sit below the grid');
+  assert(layer.lifted, 'all section content sits above the grid');
+  // Content over the grid still gets the pointer.
+  const through = await page.evaluate(() => { const el = document.querySelector('#contact .contact-title'); el.scrollIntoView(); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + 20, r.y + r.height / 2); return !!hit?.closest('#contact') && !hit.closest('.dot-grid'); });
+  assert(through, 'content over the grid still gets the pointer');
+  checks.push('Dot grid runs the whole page under the content; click-through');
 
-  // Ripples show on every band, top to bottom: the logo, paper, night, signal.
-  for (const id of ['logo', 'about', 'work', 'toolkit', 'contact']) {
-    if (id === 'logo') await scrollToY(page, 0);
-    else { await page.evaluate(i => document.getElementById(i).scrollIntoView(), id); await page.waitForTimeout(700); }
-    await page.mouse.move(5, 895);
-    await expect.poll(async () => (await field(page)).rippleActive ?? 'false', { timeout: 8000 }).toBe('false');
-    const before = await page.screenshot();
-    await sweep(page, { x: 0, y: 150, width: 1440, height: 500 });
-    await expect.poll(async () => (await field(page)).rippleActive).toBe('true');
-    assert.notDeepEqual(await page.screenshot({ path: shot(`desktop-4-ripple-${id}.png`) }), before, `ripples show over ${id}`);
-  }
-  // Content under a live ripple still gets the pointer.
-  const through = await page.evaluate(() => { const el = document.querySelector('#contact .contact-title'); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + 20, r.y + r.height / 2); return !!hit?.closest('#contact') && !hit.closest('.ripple-field'); });
-  assert(through, 'content under a ripple still gets the pointer');
+  // Ripple Distortion: only on the landing section (logo and hero), not on the rest of the page.
+  assert.equal((await ripple(page)).ripple, 'webgl');
+  await page.evaluate(() => { const h = document.getElementById('home'); scrollTo(0, h.offsetTop + h.offsetHeight - innerHeight); });
+  await page.waitForTimeout(900);
   await page.mouse.move(5, 895);
-  await expect.poll(async () => (await field(page)).rippleActive, { timeout: 8000 }).toBe('false');
-  checks.push('Ripples run the whole page (logo, paper, night and signal bands) under the content; click-through; idle when calm');
-
-  // Motion toggle: paused means no ripples; resuming restores them.
-  await page.getByRole('button', { name: 'Pause decorative animations' }).click();
-  await page.evaluate(() => document.getElementById('about').scrollIntoView());
-  // The click on the toggle itself dropped a ripple before the pause took effect; let it fade.
-  await expect.poll(async () => (await field(page)).rippleActive ?? 'false', { timeout: 8000 }).toBe('false');
+  await expect.poll(async () => (await ripple(page)).rippleActive ?? 'false', { timeout: 8000 }).toBe('false');
+  await sweep(page, { x: 0, y: 150, width: 1440, height: 500 });
+  await expect.poll(async () => (await ripple(page)).rippleActive).toBe('true');
+  await page.screenshot({ path: shot('desktop-4-ripple-landing.png') });
+  await page.mouse.move(5, 895);
+  await expect.poll(async () => (await ripple(page)).rippleActive, { timeout: 8000 }).toBe('false');
+  await page.evaluate(() => document.getElementById('about').scrollIntoView()); await page.waitForTimeout(900);
   await sweep(page, { x: 0, y: 150, width: 1440, height: 500 });
   await page.waitForTimeout(300);
-  assert.equal((await field(page)).rippleActive ?? 'false', 'false', 'no page ripples while paused');
-  await page.getByRole('button', { name: 'Resume decorative animations' }).click();
-  await sweep(page, { x: 0, y: 150, width: 1440, height: 500 });
-  await expect.poll(async () => (await field(page)).rippleActive).toBe('true');
-  await page.mouse.move(5, 5);
-  checks.push('Motion toggle pauses and resumes the ripples');
+  assert.equal((await ripple(page)).rippleActive ?? 'false', 'false', 'no ripples outside the landing section');
+  checks.push('Ripples run on the landing section only');
 
   // Every in-page glide must finish (Lenis drops its smooth state), so later native scrolls are not pulled back.
   await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('lenis-smooth')), { timeout: 6000 }).toBe(false);
@@ -201,14 +186,14 @@ try {
   await expect.poll(() => page.locator('.gallery-stage').evaluate(el => Math.abs(el.getBoundingClientRect().top))).toBeLessThan(1);
   checks.push('Work gallery still pins at the top and slides sideways');
 
-  // Resize: the stage, the zoom point and the ripple layer follow the viewport.
+  // Resize: the stage and the zoom point follow the viewport.
   await page.setViewportSize({ width: 1100, height: 760 });
   await scrollToY(page, 0);
-  await expect.poll(() => page.evaluate(() => { const s = document.querySelector('.scroll-expand-stage'), f = document.querySelector('.ripple-field'); return s.clientHeight === innerHeight && f.clientHeight === innerHeight && f.clientWidth === document.documentElement.clientWidth; })).toBe(true);
+  await expect.poll(() => page.evaluate(() => { const s = document.querySelector('.scroll-expand-stage'); return s.clientHeight === innerHeight; })).toBe(true);
   const resized = await zoomState(page);
   const dot2 = await page.evaluate(() => { const r = document.querySelector('.landing-dot').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   assert(Math.abs(resized.x - dot2.x) < 1.5 && Math.abs(resized.y - dot2.y) < 1.5, 'window follows the dot after a resize');
-  checks.push('Stage, zoom point and ripple layer follow a resize');
+  checks.push('Stage and zoom point follow a resize');
   await ctx.close();
 
   // ---------------------------------------------------------------- Layout across sizes and themes
@@ -225,7 +210,7 @@ try {
     assert.equal(await progress(p), 1, `${tag}: fully open`);
     await expect.poll(() => lettersAtRest(p), { timeout: 4000 }).toBe(true);
     if (touch) assert.equal(await p.locator('.ripple-field').count(), 0, `${tag}: no ripple layer on touch devices`);
-    checks.push(`${tag}: ${isStatic ? 'static fallback (hero taller than the screen)' : 'logo zoom'}, no layout problems${touch ? ', no ripple layer on touch' : ''}`);
+    checks.push(`${tag}: ${isStatic ? 'static fallback (hero taller than the screen)' : 'logo zoom'}, no layout problems`);
     await c.close();
   }
 
@@ -233,14 +218,14 @@ try {
   const { ctx: rctx, page: rp } = await open({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, 'reduced');
   const r = await rp.evaluate(() => {
     const s = document.querySelector('.scroll-expand-stage'), t = document.querySelector('.scroll-expand-track'), b = document.querySelector('.scroll-expand-backdrop'), f = document.querySelector('.scroll-expand-frame');
-    return { static: document.querySelector('.scroll-expand').classList.contains('is-static'), pos: getComputedStyle(s).position, same: t.offsetHeight === s.offsetHeight, landing: getComputedStyle(b).display, clip: getComputedStyle(f).clipPath, open: f.dataset.open, hint: !!document.querySelector('.scroll-expand-hint'), layer: !!document.querySelector('.ripple-field') };
+    return { static: document.querySelector('.scroll-expand').classList.contains('is-static'), pos: getComputedStyle(s).position, same: t.offsetHeight === s.offsetHeight, landing: getComputedStyle(b).display, clip: getComputedStyle(f).clipPath, open: f.dataset.open, hint: !!document.querySelector('.scroll-expand-hint') };
   });
-  assert.deepEqual(r, { static: true, pos: 'relative', same: true, landing: 'none', clip: 'none', open: 'true', hint: false, layer: false });
+  assert.deepEqual(r, { static: true, pos: 'relative', same: true, landing: 'none', clip: 'none', open: 'true', hint: false });
   assert.equal(await lettersAtRest(rp), true);
   assert.equal(await headerTone(rp), 'light');
   await rp.screenshot({ path: shot('reduced-motion.png') });
   await rctx.close();
-  checks.push('Reduced motion: no landing or zoom, the hero as a normal first section, no ripple layer');
+  checks.push('Reduced motion: no landing or zoom, the hero as a normal first section');
 
   // ---------------------------------------------------------------- No WebGL
   const noGL = await launch(['--disable-webgl', '--disable-webgl2', '--disable-3d-apis']);
@@ -251,14 +236,13 @@ try {
     np.on('pageerror', e => nerr.push(e.message));
     await np.goto(`${base}/`, { waitUntil: 'networkidle' });
     await np.waitForTimeout(1200);
-    assert.equal((await field(np)).ripple, 'off');
     await scrollToY(np, await openY(np));
     assert.equal(await progress(np), 1, 'the logo zoom does not need WebGL');
     await np.screenshot({ path: shot('no-webgl.png') });
     assert.deepEqual(nerr, [], 'no page errors without WebGL');
     await nctx.close();
   } finally { await noGL.close(); }
-  checks.push('Without WebGL the logo zoom still works, the ripple layer stays off, no errors');
+  checks.push('Without WebGL the logo zoom still works, no errors');
 
   assert.deepEqual(errors, [], 'No browser runtime errors');
   checks.push('No browser runtime errors');

@@ -27,13 +27,12 @@ export function useScrollFX(root: RefObject<HTMLElement | null>, { pinned }: { p
       if (!motion) return;
       startSmooth();
 
-      // 1. Hero: the two halves of the name drift apart as you leave it, the field dims.
+      // 1. Hero: the two halves of the name drift apart as you leave it.
       // Measured on #home (the scroll track): the hero sits in a sticky stage, opened by the logo zoom,
       // and only starts to leave once the track ends and the stage lets go.
       const hero = gsap.timeline({ scrollTrigger: { trigger: "#home", start: "bottom bottom", end: "bottom top", scrub: true, invalidateOnRefresh: true } });
       hero.to(".hero-name .line:first-child", { xPercent: -6, ease: "none" }, 0)
         .to(".hero-name .line-2", { xPercent: 5, ease: "none" }, 0)
-        .to(".dot-field", { opacity: 0.25, ease: "none" }, 0)
         .to(".hero-foot", { y: -60, opacity: 0, ease: "none" }, 0);
 
       // 2. Section titles: lines rise out of a mask once, as they enter.

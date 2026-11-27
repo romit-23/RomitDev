@@ -5,10 +5,10 @@ import { AnimatePresence, MotionConfig, motion, useReducedMotion, useScroll, use
 import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, Check, Code2, Command, Copy, Download, Mail, Menu, Moon, Pause, Play, Search, Sun, X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import Cursor from "@/components/cursor";
-import DotField from "@/components/dot-field";
+import DotGrid from "@/components/dot-grid";
+import RippleField from "@/components/ripple-field";
 import HeroExpand from "@/components/hero-expand";
 import ProjectDiagram, { Pulse } from "@/components/project-diagram";
-import RippleField from "@/components/ripple-field";
 import Scramble from "@/components/scramble";
 import { Github, Linkedin } from "@/components/social-icons";
 import { lockScroll, scrollToId } from "@/lib/smooth";
@@ -42,8 +42,12 @@ function useMedia(query: string) {
   return match;
 }
 
-/** The landing section keeps the original, larger and softer ripples; the rest of the page uses the tighter, stronger ones. */
+/** Ripples only on the landing section (the logo zoom and the hero), with the original look; elsewhere they don't start and fade out at its edge. */
 const landingRipples = { selector: "#home", brushSize: 140, tintAmount: 0.3, glint: 0.55, shadow: 0.1 };
+const outsideLanding = (x: number, y: number) => {
+  const r = document.getElementById("home")?.getBoundingClientRect();
+  return !r || x < r.left || x > r.right || y < r.top || y > r.bottom;
+};
 
 /** Section label: "(01) Selected work" in mono. */
 function Label({ index, children }: { index: string; children: ReactNode }) {
@@ -164,12 +168,10 @@ function Letters({ text, delay, still, ready }: { text: string; delay: number; s
 }
 
 /** `ready`: the landing zoom has opened far enough to read the hero, so its intro plays now. */
-function Hero({ still, ready, open }: { still: boolean; ready: boolean; open: boolean }) {
+function Hero({ still, ready }: { still: boolean; ready: boolean }) {
   const fade = (d: number) => ({ initial: still ? false : { opacity: 0, y: 14 }, animate: ready ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }, transition: still ? { duration: 0 } : { duration: 0.8, ease, delay: d } }) as const;
   return (
     <div className="hero">
-      {/* The field idles until the opening zoom has (nearly) finished: it's mostly hidden until then. */}
-      <DotField still={still} paused={!open} />
       <div className="wrap hero-inner">
         <motion.div className="hero-meta" {...fade(0.05)}>
           <span><i className="live-dot" />{profile.role}</span>
@@ -435,12 +437,13 @@ export default function Home() {
     <a className="skip-link" href="#main">Skip to content</a>
     <motion.div className="scroll-progress" style={{ scaleX: still ? scrollYProgress : progress }} aria-hidden="true" />
     <Cursor disabled={reduce} />
-    {!reduce && finePointer && <RippleField still={still} zone={landingRipples} />}
+    <DotGrid dotSize={3} gap={22} proximity={140} opacity={0.55} paused={still} intro={!still} />
+    {!reduce && finePointer && <RippleField still={still} skip={outsideLanding} zone={landingRipples} tintAmount={0} glint={0} shadow={0} />}
     <Header onPalette={() => setPalette(true)} still={still} />
     <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} />
 
     <main id="main">
-      <HeroExpand still={still} reduce={reduce}>{(ready, open) => <Hero still={still} ready={ready} open={open} />}</HeroExpand>
+      <HeroExpand still={still} reduce={reduce}>{ready => <Hero still={still} ready={ready} />}</HeroExpand>
       <Marquee still={still} />
       <About />
       <Work pinned={pinned} onOpen={(p, el) => { trigger.current = el; setSelected(p); }} onFocusPanel={focusPanel} />
