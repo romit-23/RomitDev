@@ -42,6 +42,9 @@ function useMedia(query: string) {
   return match;
 }
 
+/** The landing section keeps the original, larger and softer ripples; the rest of the page uses the tighter, stronger ones. */
+const landingRipples = { selector: "#home", brushSize: 140, tintAmount: 0.3, glint: 0.55, shadow: 0.1 };
+
 /** Section label: "(01) Selected work" in mono. */
 function Label({ index, children }: { index: string; children: ReactNode }) {
   return <span className="label"><span className="label-index">({index})</span>{children}</span>;
@@ -431,7 +434,7 @@ export default function Home() {
     <a className="skip-link" href="#main">Skip to content</a>
     <motion.div className="scroll-progress" style={{ scaleX: still ? scrollYProgress : progress }} aria-hidden="true" />
     <Cursor disabled={reduce} />
-    {!reduce && finePointer && <RippleField still={still} />}
+    {!reduce && finePointer && <RippleField still={still} zone={landingRipples} />}
     <Header onPalette={() => setPalette(true)} still={still} />
     <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} />
 

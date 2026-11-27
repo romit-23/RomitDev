@@ -12,6 +12,10 @@ import { createWaveField, hexToRGB, onDemandLoop, screenVertex, type Quality } f
  *
  * Frames are drawn on demand (nothing runs while the pointer is idle), `still` ignores the
  * pointer, and `skip(x, y)` lets the caller leave out areas that ripple on their own.
+ *
+ * `zone` gives one element (e.g. the landing section) its own ring size and strength: rings
+ * started over it use its brush size, and pixels over it use its tint, sheen and shadow, with a
+ * short feather at the edge so a ring crossing the boundary doesn't show a seam.
  */
 
 const overlayFragment = /* glsl */ `
@@ -25,8 +29,19 @@ uniform vec3 uShade;
 uniform float uTintAmount;
 uniform float uGlint;
 uniform float uShadow;
+uniform vec2 uSize;
+uniform vec4 uZone; // left, bottom, right, top in CSS pixels, y up
+uniform vec3 uZoneLook; // tint amount, glint, shadow inside the zone
 
 void main() {
+  vec2 p = vUv * uSize;
+  float f = 24.0;
+  float inZone = smoothstep(uZone.x - f, uZone.x + f, p.x) * (1.0 - smoothstep(uZone.z - f, uZone.z + f, p.x))
+               * smoothstep(uZone.y - f, uZone.y + f, p.y) * (1.0 - smoothstep(uZone.w - f, uZone.w + f, p.y));
+  float tintAmount = mix(uTintAmount, uZoneLook.x, inZone);
+  float glint = mix(uGlint, uZoneLook.y, inZone);
+  float shadow = mix(uShadow, uZoneLook.z, inZone);
+
   float amount = texture2D(uDisplacement, vUv).r;
   float ex = texture2D(uDisplacement, vUv + vec2(uTexel.x, 0.0)).r - texture2D(uDisplacement, vUv - vec2(uTexel.x, 0.0)).r;
   float ey = texture2D(uDisplacement, vUv + vec2(0.0, uTexel.y)).r - texture2D(uDisplacement, vUv - vec2(0.0, uTexel.y)).r;
@@ -34,9 +49,9 @@ void main() {
   vec3 light = normalize(vec3(-0.35, 0.55, 1.0));
   float facing = dot(normal, light);
   float flatSpec = pow(light.z, 22.0);
-  float spec = clamp((pow(max(facing, 0.0), 22.0) - flatSpec) / (1.0 - flatSpec), 0.0, 1.0) * uGlint;
-  float shade = clamp((light.z - facing) * 3.0, 0.0, 1.0) * uShadow;
-  float tint = clamp(amount * 1.6, 0.0, 1.0) * uTintAmount;
+  float spec = clamp((pow(max(facing, 0.0), 22.0) - flatSpec) / (1.0 - flatSpec), 0.0, 1.0) * glint;
+  float shade = clamp((light.z - facing) * 3.0, 0.0, 1.0) * shadow;
+  float tint = clamp(amount * 1.6, 0.0, 1.0) * tintAmount;
 
   // Premultiplied "over": tint, then shadow, then sheen.
   vec3 color = uTint * tint;
@@ -65,13 +80,15 @@ type Props = {
   shadeColor?: string;
   shadow?: number;
   quality?: Quality;
+  /** An element whose area gets its own ring size and strength. */
+  zone?: { selector: string; brushSize: number; tintAmount: number; glint: number; shadow: number };
 };
 
 export default function RippleField({
   still = false, skip,
   brushSize = 105, rings = 4, spread = 5, fade = 2.2, spacing = 18, clickStrength = 2.2,
   tint = "#ff4d12", tintAmount = 0.375, highlightColor = "#ffffff", glint = 0.6875, shadeColor = "#0e0e0d", shadow = 0.125,
-  quality = "low",
+  quality = "low", zone,
 }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const stillRef = useRef(still);
@@ -80,6 +97,8 @@ export default function RippleField({
   skipRef.current = skip;
   const config = useRef({ brushSize, spread, fade, spacing, clickStrength });
   config.current = { brushSize, spread, fade, spacing, clickStrength };
+  const zoneRef = useRef(zone);
+  zoneRef.current = zone;
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -111,6 +130,9 @@ export default function RippleField({
       uTintAmount: { value: tintAmount },
       uGlint: { value: glint },
       uShadow: { value: shadow },
+      uSize: { value: [1, 1] },
+      uZone: { value: [-1e5, -1e5, -1e5, -1e5] },
+      uZoneLook: { value: [tintAmount, glint, shadow] },
     };
     const composite = new Mesh(gl, {
       geometry: new Triangle(gl),
@@ -118,7 +140,26 @@ export default function RippleField({
     });
 
     let width = 1, height = 1;
-    const render = () => { field.draw(renderer); renderer.render({ scene: composite }); };
+    const zoneRect = () => {
+      const z = zoneRef.current, el = z && document.querySelector(z.selector);
+      return el ? el.getBoundingClientRect() : null;
+    };
+    const inZone = (x: number, y: number) => {
+      const r = zoneRect();
+      return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    };
+    const render = () => {
+      const z = zoneRef.current, r = zoneRect();
+      uniforms.uZone.value = r ? [r.left, height - r.bottom, r.right, height - r.top] : [-1e5, -1e5, -1e5, -1e5];
+      if (z) uniforms.uZoneLook.value = [z.tintAmount, z.glint, z.shadow];
+      field.draw(renderer);
+      renderer.render({ scene: composite });
+    };
+    // Rings started over the zone take its brush size.
+    const brushAt = (x: number, y: number) => {
+      const z = zoneRef.current;
+      return z && inZone(x, y) ? { ...config.current, brushSize: z.brushSize } : config.current;
+    };
     const loop = onDemandLoop(
       delta => { const alive = field.step(delta, config.current.fade); render(); return alive; },
       () => true,
@@ -128,6 +169,7 @@ export default function RippleField({
       width = Math.max(1, mount.clientWidth);
       height = Math.max(1, mount.clientHeight);
       renderer.setSize(width, height);
+      uniforms.uSize.value = [width, height];
       uniforms.uTexel.value = field.resize(width, height, quality);
       render();
     };
@@ -138,14 +180,14 @@ export default function RippleField({
       if (!accept(e)) return;
       const x = e.clientX, y = height - e.clientY, step = Math.max(1, config.current.spacing);
       if (Math.abs(x - previousX) > step || Math.abs(y - previousY) > step) {
-        field.spawn(x, y, 1, config.current);
+        field.spawn(x, y, 1, brushAt(e.clientX, e.clientY));
         loop.kick();
         previousX = x; previousY = y;
       }
     };
     const onDown = (e: PointerEvent) => {
       if (!accept(e)) return;
-      field.spawn(e.clientX, height - e.clientY, Math.max(1, config.current.clickStrength), config.current);
+      field.spawn(e.clientX, height - e.clientY, Math.max(1, config.current.clickStrength), brushAt(e.clientX, e.clientY));
       loop.kick();
     };
     const onVis = () => { if (!document.hidden) loop.kick(); };
