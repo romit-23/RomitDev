@@ -12,9 +12,10 @@ const ease = [0.2, 0.8, 0.2, 1] as const;
  * the dot opens into the hero, which then scrolls on like any section. The hero's own intro plays
  * once it is open enough to read (`children(ready)`).
  */
-export default function HeroExpand({ still, reduce, children }: { still: boolean; reduce: boolean; children: (ready: boolean) => ReactNode }) {
+export default function HeroExpand({ still, reduce, children }: { still: boolean; reduce: boolean; children: (ready: boolean, open: boolean) => ReactNode }) {
   const [ready, setReady] = useState(false);
   const reveal = useCallback(() => setReady(true), []);
+  const [open, setOpen] = useState(false);
 
   // The track height depends on `reduce` (and on whether the hero fits one screen);
   // re-measure every ScrollTrigger below this section when it changes.
@@ -40,11 +41,11 @@ export default function HeroExpand({ still, reduce, children }: { still: boolean
   return (
     <section id="home" className="hero-expand" data-tone="light" aria-label="Introduction">
       <ScrollExpand
-        enabled={!reduce} onLayout={refresh} onReveal={reveal} backdrop={landing}
+        enabled={!reduce} onLayout={refresh} onReveal={reveal} onOpenChange={setOpen} backdrop={landing}
         hint={<><span className="scroll-line" /><span>Scroll to enter</span></>}
         mediaZoom={0.6} scrollDistance={1.3} holdDistance={0.15}
       >
-        {children(ready || reduce)}
+        {children(ready || reduce, open || reduce)}
       </ScrollExpand>
     </section>
   );

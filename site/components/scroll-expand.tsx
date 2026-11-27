@@ -14,7 +14,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
  *   GSAP ScrollTrigger measures the sections below it correctly.
  * - The zoom is exponential (constant perceived speed), and ends exactly when the window covers the
  *   farthest corner of the screen.
- * - `onReveal` fires once the window is wide enough to read the content (so it can play its intro).
+ * - `onReveal` fires once the window is wide enough to read the content (so it can play its intro),
+ *   and `onOpenChange` reports when the window is (nearly) fully open, so costly content can idle during the zoom.
+ * - On touch screens, where scrolling is native rather than Lenis-smoothed, the zoom glides toward
+ *   the scroll position instead of jumping to it, so a flick reads as a zoom, not a few big steps.
  * - Content up to a quarter-screen taller than the window gets a taller stage instead of losing the zoom.
  * - `enabled={false}` (reduced motion), or content much taller than one screen (short landscape phones),
  *   skips the landing and renders the content as a normal section.
@@ -32,6 +35,8 @@ type Props = {
   hint?: ReactNode;
   /** Called once, when the content is open enough to read (immediately when static). */
   onReveal?: () => void;
+  /** Called when the window crosses (nearly) fully open, in either direction. */
+  onOpenChange?: (open: boolean) => void;
   /** Called after the layout switches between the sticky track and the static fallback. */
   onLayout?: (active: boolean) => void;
   /** Content scale at the start of the zoom (it grows to 1 as the window opens). */
@@ -43,7 +48,7 @@ type Props = {
 };
 
 export default function ScrollExpand({
-  children, backdrop, hint, onReveal, onLayout,
+  children, backdrop, hint, onReveal, onOpenChange, onLayout,
   mediaZoom = 0.55, scrollDistance = 1.3, holdDistance = 0.15, enabled = true, className = "",
 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -60,6 +65,8 @@ export default function ScrollExpand({
   onLayoutRef.current = onLayout;
   const onRevealRef = useRef(onReveal);
   onRevealRef.current = onReveal;
+  const onOpenRef = useRef(onOpenChange);
+  onOpenRef.current = onOpenChange;
 
   // Content a little taller than the screen (a laptop browser window with toolbars) keeps the zoom:
   // the stage grows by the overflow (`extra`), the landing stays one screen tall, and the rest of the
@@ -93,6 +100,8 @@ export default function ScrollExpand({
     if (!track || !stage || !frame || !mediaEl || !back) return;
     let revealed = false;
     const reveal = () => { if (!revealed) { revealed = true; onRevealRef.current?.(); } };
+    let open: boolean | null = null;
+    const setOpen = (next: boolean) => { if (next !== open) { open = next; onOpenRef.current?.(next); } };
 
     const clear = () => {
       frame.style.clipPath = ""; mediaEl.style.transform = ""; mediaEl.style.transformOrigin = "";
@@ -100,7 +109,7 @@ export default function ScrollExpand({
       if (coverRef.current) coverRef.current.style.opacity = "";
       delete frame.dataset.open;
     };
-    if (!active) { clear(); stage.dataset.progress = "1"; frame.dataset.open = "true"; reveal(); return; }
+    if (!active) { clear(); stage.dataset.progress = "1"; frame.dataset.open = "true"; reveal(); setOpen(true); return; }
 
     // The zoom point (the dot), measured untransformed, relative to the stage.
     let ox = 0, oy = 0, r0 = 12, zoom = 40;
@@ -145,15 +154,25 @@ export default function ScrollExpand({
       frame.dataset.open = p >= 1 ? "true" : "false";
       back.dataset.gone = p > 0.6 ? "true" : "false";
       if (p >= 0.4) reveal();
+      setOpen(p >= 0.9);
     };
 
     // Scroll distances are in screen heights; the stage itself can be taller (see `extra`).
     const screenH = () => probeRef.current?.offsetHeight || stage.clientHeight;
-    let raf = 0;
-    const read = () => {
+    // Touch scrolling is native (Lenis only smooths wheel and keys), so ease the zoom there instead.
+    const glide = window.matchMedia("(pointer: coarse)").matches;
+    const GLIDE_TIME = 0.11; // seconds to cover ~63% of the remaining distance
+    let raf = 0, shown = -1, lastT = 0;
+    const read = (now: number) => {
       raf = 0;
       const span = screenH() * Math.max(0.01, opts.current.scrollDistance);
-      apply(clamp(-track.getBoundingClientRect().top / span, 0, 1));
+      const target = clamp(-track.getBoundingClientRect().top / span, 0, 1);
+      if (!glide || shown < 0) { shown = target; apply(target); return; }
+      const dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 1 / 60;
+      shown += (target - shown) * (1 - Math.exp(-dt / GLIDE_TIME));
+      if (Math.abs(target - shown) < 0.0008) shown = target;
+      apply(shown);
+      if (shown !== target) { lastT = now; raf = requestAnimationFrame(read); } else lastT = 0;
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(read); };
     let dead = false;
@@ -166,7 +185,7 @@ export default function ScrollExpand({
       }
     };
     measure();
-    read();
+    read(performance.now());
     const ro = new ResizeObserver(remeasure);
     ro.observe(stage); ro.observe(back);
     document.fonts?.ready.then(remeasure);

@@ -164,11 +164,12 @@ function Letters({ text, delay, still, ready }: { text: string; delay: number; s
 }
 
 /** `ready`: the landing zoom has opened far enough to read the hero, so its intro plays now. */
-function Hero({ still, ready }: { still: boolean; ready: boolean }) {
+function Hero({ still, ready, open }: { still: boolean; ready: boolean; open: boolean }) {
   const fade = (d: number) => ({ initial: still ? false : { opacity: 0, y: 14 }, animate: ready ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }, transition: still ? { duration: 0 } : { duration: 0.8, ease, delay: d } }) as const;
   return (
     <div className="hero">
-      <DotField still={still} />
+      {/* The field idles until the opening zoom has (nearly) finished: it's mostly hidden until then. */}
+      <DotField still={still} paused={!open} />
       <div className="wrap hero-inner">
         <motion.div className="hero-meta" {...fade(0.05)}>
           <span><i className="live-dot" />{profile.role}</span>
@@ -439,7 +440,7 @@ export default function Home() {
     <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} />
 
     <main id="main">
-      <HeroExpand still={still} reduce={reduce}>{ready => <Hero still={still} ready={ready} />}</HeroExpand>
+      <HeroExpand still={still} reduce={reduce}>{(ready, open) => <Hero still={still} ready={ready} open={open} />}</HeroExpand>
       <Marquee still={still} />
       <About />
       <Work pinned={pinned} onOpen={(p, el) => { trigger.current = el; setSelected(p); }} onFocusPanel={focusPanel} />

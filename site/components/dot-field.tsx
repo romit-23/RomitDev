@@ -6,9 +6,13 @@ import { useEffect, useRef } from "react";
  * - A slow diagonal wave keeps the field alive when the pointer is idle.
  * - One rAF loop, DPR capped at 2, stopped when off-screen, paused, or the tab is hidden.
  * - `still` draws a single static frame (reduced motion / motion toggle).
+ * - `paused` freezes the current frame without changing it (e.g. while the opening zoom runs).
  */
-export default function DotField({ still }: { still: boolean }) {
+export default function DotField({ still, paused = false }: { still: boolean; paused?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const resumeRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const canvas = ref.current;
@@ -33,7 +37,8 @@ export default function DotField({ still }: { still: boolean }) {
       w = canvas.offsetWidth; h = canvas.offsetHeight;
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (still) draw();
+      // Resizing clears the canvas; repaint unless the loop is about to.
+      if (still || !raf) draw();
     };
 
     const draw = () => {
@@ -64,9 +69,10 @@ export default function DotField({ still }: { still: boolean }) {
     const loop = () => {
       t += 1 / 60;
       draw();
-      raf = visible && !document.hidden ? requestAnimationFrame(loop) : 0;
+      raf = visible && !document.hidden && !pausedRef.current ? requestAnimationFrame(loop) : 0;
     };
-    const start = () => { if (!still && !raf && visible && !document.hidden) raf = requestAnimationFrame(loop); };
+    const start = () => { if (!still && !raf && visible && !document.hidden && !pausedRef.current) raf = requestAnimationFrame(loop); };
+    resumeRef.current = start;
     const stop = () => { cancelAnimationFrame(raf); raf = 0; };
 
     const onMove = (e: PointerEvent) => {
@@ -102,6 +108,9 @@ export default function DotField({ still }: { still: boolean }) {
       document.documentElement.removeEventListener("pointerleave", onLeave);
     };
   }, [still]);
+
+  // Pausing lets the running loop stop on its own after its current frame; resuming restarts it.
+  useEffect(() => { if (!paused) resumeRef.current(); }, [paused]);
 
   return <canvas ref={ref} className="dot-field" aria-hidden="true" />;
 }
