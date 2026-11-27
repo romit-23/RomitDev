@@ -224,13 +224,8 @@ try {
     }
     assert.equal(await progress(p), 1, `${tag}: fully open`);
     await expect.poll(() => lettersAtRest(p), { timeout: 4000 }).toBe(true);
-    if (touch) {
-      await p.evaluate(() => document.getElementById('about').scrollIntoView());
-      await p.waitForTimeout(600);
-      await p.touchscreen.tap(w / 2, h / 2);
-      await expect.poll(async () => (await field(p)).rippleActive).toBe('true');
-    }
-    checks.push(`${tag}: ${isStatic ? 'static fallback (hero taller than the screen)' : 'logo zoom'}, no layout problems${touch ? ', taps ripple the page' : ''}`);
+    if (touch) assert.equal(await p.locator('.ripple-field').count(), 0, `${tag}: no ripple layer on touch devices`);
+    checks.push(`${tag}: ${isStatic ? 'static fallback (hero taller than the screen)' : 'logo zoom'}, no layout problems${touch ? ', no ripple layer on touch' : ''}`);
     await c.close();
   }
 

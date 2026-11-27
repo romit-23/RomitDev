@@ -388,6 +388,8 @@ export default function Home() {
   const trigger = useRef<HTMLButtonElement | null>(null);
   const reduce = useMotionPreference(), still = paused || reduce;
   const wide = useMedia("(min-width: 1000px) and (min-height: 620px)");
+  // Ripples follow a hovering pointer; touch phones and tablets skip the WebGL layer entirely.
+  const finePointer = useMedia("(hover: hover) and (pointer: fine)");
   const rootRef = useRef<HTMLDivElement>(null);
   const pinned = wide && !reduce;
   const { focusPanel } = useScrollFX(rootRef, { pinned });
@@ -429,7 +431,7 @@ export default function Home() {
     <a className="skip-link" href="#main">Skip to content</a>
     <motion.div className="scroll-progress" style={{ scaleX: still ? scrollYProgress : progress }} aria-hidden="true" />
     <Cursor disabled={reduce} />
-    {!reduce && <RippleField still={still} />}
+    {!reduce && finePointer && <RippleField still={still} />}
     <Header onPalette={() => setPalette(true)} still={still} />
     <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} />
 
