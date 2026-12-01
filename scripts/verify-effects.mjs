@@ -1,5 +1,5 @@
 // Browser checks for the opening effect: React Bits' Scroll Expand run in reverse (a logo landing that
-// zooms through its orange dot into the hero). Run against `npm run preview`:
+// zooms through its dot, the sphere of the scene behind the page, into the hero). Run against `npm run preview`:
 //   PORTFOLIO_URL=http://localhost:4173/MyPortfolio npm run verify:effects
 // Screenshots are written to outputs/effects/.
 import assert from 'node:assert/strict';
@@ -10,8 +10,6 @@ import { chromium, expect } from '@playwright/test';
 const base = (process.env.PORTFOLIO_URL || 'http://localhost:4173/MyPortfolio').replace(/\/$/, '');
 const outDir = new URL('../outputs/effects/', import.meta.url);
 await fs.mkdir(outDir, { recursive: true });
-const sweep = async (page, box, steps = 24) => { for (let i = 0; i <= steps; i++) await page.mouse.move(box.x + box.width * (0.25 + 0.5 * i / steps), box.y + box.height * (0.5 + 0.15 * Math.sin(i / 3))); };
-const ripple = page => page.evaluate(() => ({ ...document.querySelector('.ripple-field')?.dataset }));
 const shot = name => fileURLToPath(new URL(name, outDir));
 const launch = args => chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH, headless: true, args } : { channel: 'chrome', headless: true, args });
 const browser = await launch([]);
@@ -21,12 +19,14 @@ const watch = (page, tag) => {
   page.on('pageerror', e => errors.push(`[${tag}] ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') errors.push(`[${tag}] ${m.text()}`); });
 };
+const booted = page => page.waitForFunction(() => ['done', 'off'].includes(document.documentElement.dataset.boot), null, { timeout: 8000 });
 const open = async (ctxOptions, tag) => {
   const ctx = await browser.newContext(ctxOptions);
   const page = await ctx.newPage();
   watch(page, tag);
   const res = await page.goto(`${base}/`, { waitUntil: 'networkidle' });
   assert.equal(res.status(), 200);
+  await booted(page);
   await page.waitForTimeout(1200);
   return { ctx, page };
 };
@@ -37,9 +37,9 @@ const scrollToY = async (page, y) => { await page.evaluate(y => scrollTo(0, y), 
 // Where the zoom is fully open: 1.3 stage heights into the track (a hair past, for rounding).
 const openY = page => page.evaluate(() => Math.ceil(document.querySelector('.scroll-expand-stage').clientHeight * 1.3) + 2);
 const zoomState = page => page.evaluate(() => {
-  const b = document.querySelector('.scroll-expand-backdrop'), f = document.querySelector('.scroll-expand-frame'), c = document.querySelector('.scroll-expand-cover');
-  const m = /circle\(([\d.]+)px at ([\d.]+)px ([\d.]+)px\)/.exec(f.style.clipPath);
-  return { back: Number(getComputedStyle(b).opacity), cover: Number(getComputedStyle(c).opacity), open: f.dataset.open, clip: f.style.clipPath, r: m ? Number(m[1]) : null, x: m ? Number(m[2]) : null, y: m ? Number(m[3]) : null };
+  const b = document.querySelector('.scroll-expand-backdrop'), f = document.querySelector('.scroll-expand-frame');
+  const [x, y, r] = (document.querySelector('.orb-scene').dataset.sphere ?? '').split(',').map(Number);
+  return { back: Number(getComputedStyle(b).opacity), hero: Number(getComputedStyle(f).opacity), open: f.dataset.open, x, y, r };
 });
 const lettersAtRest = page => page.locator('.hero-name .ch').evaluateAll(els => els.every(el => new DOMMatrix(getComputedStyle(el).transform).m42 === 0));
 
@@ -84,33 +84,37 @@ try {
   assert(Math.abs(dims.track - dims.vh * 2.45) <= 2, `track is 2.45 screens (${dims.track} vs ${dims.vh})`);
   checks.push('Opening: #home holds a decorative logo landing and the hero inside a sticky zoom window');
 
-  // First screen: the logo, with the window closed down to exactly the logo's orange dot.
+  // First screen: the logo, whose dot is the scene's sphere.
   assert.equal(await progress(page), 0);
-  const start = await zoomState(page);
+  const scene = await page.evaluate(() => { const o = document.querySelector('.orb-scene'), s = getComputedStyle(o); return { mode: o.dataset.orb, pe: s.pointerEvents, pos: s.position, vis: s.visibility }; });
+  assert.deepEqual(scene, { mode: 'webgl', pe: 'none', pos: 'fixed', vis: 'visible' }, 'the scene is behind the logo too');
   const dot = await page.evaluate(() => { const r = document.querySelector('.landing-dot').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 }; });
+  await expect.poll(async () => Math.abs((await zoomState(page)).r - dot.r), { timeout: 8000 }).toBeLessThan(1); // the sphere grows in on load
+  const start = await zoomState(page);
   assert.equal(start.back, 1, 'logo fully visible');
-  assert.equal(start.cover, 1, 'window shows as the orange dot');
-  assert(Math.abs(start.r - dot.r) < 1 && Math.abs(start.x - dot.x) < 1.5 && Math.abs(start.y - dot.y) < 1.5, `window sits on the dot: ${JSON.stringify({ start, dot })}`);
+  assert.equal(start.hero, 0, 'hero hidden behind the logo');
+  assert(Math.abs(start.x - dot.x) < 1.5 && Math.abs(start.y - dot.y) < 1.5, `sphere sits on the dot: ${JSON.stringify({ start, dot })}`);
   assert.equal(await lettersAtRest(page), false, 'hero intro waits until the hero is revealed');
   assert.equal(await headerTone(page), 'light');
   await expect(page.locator('.scroll-expand-hint')).toBeVisible();
+  const heroHit = await page.evaluate(() => { const r = document.querySelector('.hero-ctas .btn').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.hero-ctas'); });
+  assert.equal(heroHit, false, 'hidden hero buttons do not take the pointer');
   await page.screenshot({ path: shot('desktop-1-logo.png') });
-  checks.push('First screen is the logo; the zoom window sits exactly on its orange dot; hero intro waits');
+  checks.push('First screen is the logo; its dot is the sphere of the scene; hero hidden and its intro waits');
 
-  // Zooming: the logo grows around the dot and fades, the window widens.
+  // Zooming: the logo and the sphere grow from the dot together.
   await scrollToY(page, 450);
   const mid = await zoomState(page);
   const midP = await progress(page);
   assert(midP > 0.3 && midP < 0.5, `part way: ${midP}`);
-  assert(mid.r > start.r * 2 && mid.back < 1 && mid.cover < 0.5, `zooming through the dot: ${JSON.stringify(mid)}`);
-  assert(Math.abs(mid.x - start.x) < 0.5 && Math.abs(mid.y - start.y) < 0.5, 'the zoom stays centred on the dot');
+  assert(mid.r > start.r * 2 && mid.back < 1 && mid.hero === 0, `zooming through the dot: ${JSON.stringify(mid)}`);
   await page.screenshot({ path: shot('desktop-2-zooming.png') });
 
-  // Fully open: no clip, logo gone, hero at rest and clickable, then held before the page moves on.
+  // Fully open: logo gone, hero at rest and clickable, then held before the page moves on.
   await scrollToY(page, await openY(page));
   assert.equal(await progress(page), 1);
   const end = await zoomState(page);
-  assert.deepEqual({ clip: end.clip, open: end.open, back: end.back, cover: end.cover }, { clip: 'none', open: 'true', back: 0, cover: 0 });
+  assert.deepEqual({ open: end.open, back: end.back, hero: end.hero }, { open: 'true', back: 0, hero: 1 });
   await expect.poll(() => lettersAtRest(page), { timeout: 4000 }).toBe(true);
   const cta = await page.evaluate(() => { const b = document.querySelector('.hero-ctas .btn-signal'), r = b.getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.hero-ctas .btn-signal'); });
   assert(cta, 'hero CTA takes the pointer once open');
@@ -118,7 +122,7 @@ try {
   await page.screenshot({ path: shot('desktop-3-hero.png') });
   await scrollToY(page, (await openY(page)) + 600);
   assert(await page.locator('#home .scroll-expand-stage').evaluate(el => el.getBoundingClientRect().top) < -300, 'after the hold the hero scrolls away with the page');
-  checks.push('Scroll Expand: logo → zoom through the dot → hero fully open, intro played, CTAs live → hero scrolls on');
+  checks.push('Scroll Expand: logo → zoom through the sphere → hero open, intro played, CTAs live → hero scrolls on');
 
   // Keyboard focus in the hero while the window is still closed jumps to where it is fully open.
   await scrollToY(page, 0);
@@ -127,10 +131,10 @@ try {
   await page.evaluate(() => document.activeElement.blur());
   checks.push('Focusing a hero link from the logo screen opens the hero');
 
-  // Page-wide dot grid: fixed, full-screen, click-through, between section backgrounds and content.
-  assert.equal(await page.locator('.ripple-distortion').count(), 0, 'no separate ripple poster');
+  // Scene: fixed, full-screen, click-through, under all content.
+  assert.equal(await page.locator('.ripple-field').count(), 0, 'no ripple layer');
   const layer = await page.evaluate(() => {
-    const m = document.querySelector('.dot-grid'), c = m.querySelector('canvas'), s = getComputedStyle(m);
+    const m = document.querySelector('.orb-scene'), c = m.querySelector('canvas'), s = getComputedStyle(m);
     const sections = [...document.querySelectorAll('main > section, main > .marquee, .footer')];
     return {
       pos: s.position, pe: s.pointerEvents, z: Number(s.zIndex), header: Number(getComputedStyle(document.querySelector('.site-header')).zIndex),
@@ -140,30 +144,25 @@ try {
     };
   });
   assert.deepEqual({ pos: layer.pos, pe: layer.pe, w: layer.w, h: layer.h, gl: layer.gl }, { pos: 'fixed', pe: 'none', w: layer.vw, h: layer.vh, gl: true });
-  assert(layer.z < layer.header, 'the grid stays under the header');
-  assert(layer.flat, 'section backgrounds sit below the grid');
-  assert(layer.lifted, 'all section content sits above the grid');
-  // Content over the grid still gets the pointer.
-  const through = await page.evaluate(() => { const el = document.querySelector('#contact .contact-title'); el.scrollIntoView(); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + 20, r.y + r.height / 2); return !!hit?.closest('#contact') && !hit.closest('.dot-grid'); });
-  assert(through, 'content over the grid still gets the pointer');
-  checks.push('Dot grid runs the whole page under the content; click-through');
+  assert(layer.z < layer.header, 'the scene stays under the header');
+  assert(layer.flat, 'sections form no stacking contexts');
+  assert(layer.lifted, 'all section content sits above the scene');
+  // Content over the scene still gets the pointer.
+  const through = await page.evaluate(() => { const el = document.querySelector('#contact .contact-title'); el.scrollIntoView(); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + 20, r.y + r.height / 2); return !!hit?.closest('#contact') && !hit.closest('.orb-scene'); });
+  assert(through, 'content over the scene still gets the pointer');
+  checks.push('Scene sits under the content; click-through');
 
-  // Ripple Distortion: only on the landing section (logo and hero), not on the rest of the page.
-  assert.equal((await ripple(page)).ripple, 'webgl');
-  await page.evaluate(() => { const h = document.getElementById('home'); scrollTo(0, h.offsetTop + h.offsetHeight - innerHeight); });
-  await page.waitForTimeout(900);
-  await page.mouse.move(5, 895);
-  await expect.poll(async () => (await ripple(page)).rippleActive ?? 'false', { timeout: 8000 }).toBe('false');
-  await sweep(page, { x: 0, y: 150, width: 1440, height: 500 });
-  await expect.poll(async () => (await ripple(page)).rippleActive).toBe('true');
-  await page.screenshot({ path: shot('desktop-4-ripple-landing.png') });
-  await page.mouse.move(5, 895);
-  await expect.poll(async () => (await ripple(page)).rippleActive, { timeout: 8000 }).toBe('false');
-  await page.evaluate(() => document.getElementById('about').scrollIntoView()); await page.waitForTimeout(900);
-  await sweep(page, { x: 0, y: 150, width: 1440, height: 500 });
-  await page.waitForTimeout(300);
-  assert.equal((await ripple(page)).rippleActive ?? 'false', 'false', 'no ripples outside the landing section');
-  checks.push('Ripples run on the landing section only');
+  // Particles: as many as designed, stirred by a fluid that the pointer drives.
+  const swarm = await page.evaluate(() => ({ ...document.querySelector('.orb-scene').dataset }));
+  assert(Number(swarm.particles) > 70000, `particles: ${swarm.particles}`);
+  assert.equal(swarm.fluid, 'on');
+  // Each chapter takes its own form.
+  for (const [id, form] of [['about', 2], ['project-jobapply', 3], ['project-research-reader', 4], ['project-fraud', 5], ['project-guardnet', 6], ['experience', 7], ['toolkit', 8], ['contact', 9]]) {
+    await page.evaluate(i => { const e = document.getElementById(i); scrollTo(0, e.getBoundingClientRect().top + scrollY); }, id);
+    await expect.poll(() => page.evaluate(() => document.querySelector('.orb-scene').dataset.form), { timeout: 60000, message: `form at ${id}` }).toBe(`${form}`);
+  }
+  checks.push('The particles take a different form for every chapter');
+  checks.push('Scene holds 70,000+ particles in a pointer-driven fluid');
 
   // Every in-page glide must finish (Lenis drops its smooth state), so later native scrolls are not pulled back.
   await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('lenis-smooth')), { timeout: 6000 }).toBe(false);
@@ -179,22 +178,46 @@ try {
   }
   checks.push('In-page glides always finish (whole-pixel targets), so the page never gets held in place');
 
-  // The pinned gallery still pins and slides.
-  const galleryTop = await page.locator('.gallery').evaluate(el => el.getBoundingClientRect().top + scrollY);
-  await page.evaluate(y => scrollTo(0, y), galleryTop + 1500);
-  await expect.poll(() => page.locator('.gallery-track').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41)).toBeLessThan(-500);
-  await expect.poll(() => page.locator('.gallery-stage').evaluate(el => Math.abs(el.getBoundingClientRect().top))).toBeLessThan(1);
-  checks.push('Work gallery still pins at the top and slides sideways');
-
   // Resize: the stage and the zoom point follow the viewport.
   await page.setViewportSize({ width: 1100, height: 760 });
   await scrollToY(page, 0);
   await expect.poll(() => page.evaluate(() => { const s = document.querySelector('.scroll-expand-stage'); return s.clientHeight === innerHeight; })).toBe(true);
-  const resized = await zoomState(page);
   const dot2 = await page.evaluate(() => { const r = document.querySelector('.landing-dot').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-  assert(Math.abs(resized.x - dot2.x) < 1.5 && Math.abs(resized.y - dot2.y) < 1.5, 'window follows the dot after a resize');
+  await expect.poll(async () => { const z = await zoomState(page); return Math.max(Math.abs(z.x - dot2.x), Math.abs(z.y - dot2.y)); }, { timeout: 4000 }).toBeLessThan(1.5);
   checks.push('Stage and zoom point follow a resize');
   await ctx.close();
+
+  // ---------------------------------------------------------------- Loading
+  {
+    const lctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const lp = await lctx.newPage();
+    watch(lp, 'loading');
+    // Hold the code back: the logo is there without it, the ring is empty, and scrolling waits.
+    let release; const held = new Promise(r => { release = r; });
+    await lp.route(/main\.tsx|assets\/index-.*\.js/, async route => { await held; await route.continue(); });
+    await lp.goto(`${base}/`, { waitUntil: 'commit' });
+    await expect(lp.locator('#boot .mark-r')).toBeVisible();
+    assert.equal(await lp.evaluate(() => document.documentElement.dataset.boot), 'loading');
+    const before = await lp.locator('#boot .mark-r').boundingBox();
+    release();
+    await lp.waitForFunction(() => !!document.querySelector('.site-header'));
+    if (await lp.evaluate(() => document.documentElement.dataset.boot) === 'loading') { await lp.mouse.wheel(0, 600); await lp.waitForTimeout(60); if (await lp.evaluate(() => document.documentElement.dataset.boot) === 'loading') assert.equal(await lp.evaluate(() => scrollY), 0, 'scrolling waits for the scene'); }
+    await booted(lp);
+    await expect(lp.locator('.site-header')).toBeVisible();
+    await expect(lp.locator('#boot')).toHaveCount(0, { timeout: 3000 });
+    const after = await lp.locator('.landing .mark-r').boundingBox();
+    assert(Math.abs(after.x - before.x) < 9 && Math.abs(after.y - before.y) < 1.5 && Math.abs(after.width - before.width) < 1, `the logo stays put at hand-over: ${JSON.stringify({ before, after })}`);
+    await lp.mouse.move(700, 400); await lp.mouse.wheel(0, 600);
+    await expect.poll(() => lp.evaluate(() => scrollY), { timeout: 5000 }).toBeGreaterThan(100);
+    await lp.unrouteAll();
+    // Coming back: no ring. Linking to a section: no loader at all.
+    await lp.goto(`${base}/`, { waitUntil: 'commit' });
+    assert.notEqual(await lp.evaluate(() => document.documentElement.dataset.boot), 'loading', 'a returning visitor is not held');
+    await lp.goto('about:blank'); await lp.goto(`${base}/#toolkit`, { waitUntil: 'commit' });
+    assert.equal(await lp.evaluate(() => document.documentElement.dataset.boot), 'off');
+    await lctx.close();
+    checks.push('Loading: logo before code, scroll held until ready, seamless hand-over, skipped for returning visitors and section links');
+  }
 
   // ---------------------------------------------------------------- Layout across sizes and themes
   for (const [w, h, scheme, touch] of [[1440, 900, 'light'], [1440, 900, 'dark'], [1024, 768, 'light'], [768, 1024, 'dark', true], [390, 844, 'light', true], [320, 568, 'dark', true], [852, 393, 'light', true]]) {
@@ -209,7 +232,6 @@ try {
     }
     assert.equal(await progress(p), 1, `${tag}: fully open`);
     await expect.poll(() => lettersAtRest(p), { timeout: 4000 }).toBe(true);
-    if (touch) assert.equal(await p.locator('.ripple-field').count(), 0, `${tag}: no ripple layer on touch devices`);
     checks.push(`${tag}: ${isStatic ? 'static fallback (hero taller than the screen)' : 'logo zoom'}, no layout problems`);
     await c.close();
   }
@@ -218,9 +240,9 @@ try {
   const { ctx: rctx, page: rp } = await open({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, 'reduced');
   const r = await rp.evaluate(() => {
     const s = document.querySelector('.scroll-expand-stage'), t = document.querySelector('.scroll-expand-track'), b = document.querySelector('.scroll-expand-backdrop'), f = document.querySelector('.scroll-expand-frame');
-    return { static: document.querySelector('.scroll-expand').classList.contains('is-static'), pos: getComputedStyle(s).position, same: t.offsetHeight === s.offsetHeight, landing: getComputedStyle(b).display, clip: getComputedStyle(f).clipPath, open: f.dataset.open, hint: !!document.querySelector('.scroll-expand-hint') };
+    return { static: document.querySelector('.scroll-expand').classList.contains('is-static'), pos: getComputedStyle(s).position, same: t.offsetHeight === s.offsetHeight, landing: getComputedStyle(b).display, shown: getComputedStyle(f).opacity, open: f.dataset.open, hint: !!document.querySelector('.scroll-expand-hint') };
   });
-  assert.deepEqual(r, { static: true, pos: 'relative', same: true, landing: 'none', clip: 'none', open: 'true', hint: false });
+  assert.deepEqual(r, { static: true, pos: 'relative', same: true, landing: 'none', shown: '1', open: 'true', hint: false });
   assert.equal(await lettersAtRest(rp), true);
   assert.equal(await headerTone(rp), 'light');
   await rp.screenshot({ path: shot('reduced-motion.png') });
@@ -235,9 +257,11 @@ try {
     const nerr = [];
     np.on('pageerror', e => nerr.push(e.message));
     await np.goto(`${base}/`, { waitUntil: 'networkidle' });
+    await booted(np);
     await np.waitForTimeout(1200);
     await scrollToY(np, await openY(np));
     assert.equal(await progress(np), 1, 'the logo zoom does not need WebGL');
+    assert.equal(await np.locator('.orb-scene').getAttribute('data-orb'), 'off', 'gradient fallback without WebGL');
     await np.screenshot({ path: shot('no-webgl.png') });
     assert.deepEqual(nerr, [], 'no page errors without WebGL');
     await nctx.close();

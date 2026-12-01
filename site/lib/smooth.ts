@@ -71,10 +71,3 @@ export function lockScroll(locked: boolean) {
   if (!lenis) return;
   if (locks > 0) lenis.stop(); else lenis.start();
 }
-
-/** Jump instantly (used when keyboard focus moves into the pinned gallery). */
-export function jumpTo(top: number) {
-  if (lenis) lenis.scrollTo(top, { immediate: true, force: true });
-  else window.scrollTo({ top, behavior: "auto" });
-  ScrollTrigger.update();
-}

@@ -12,17 +12,73 @@
         try { theme = localStorage.getItem("theme"); } catch (e) {}
         if (theme !== "light" && theme !== "dark") theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.dataset.theme = theme;
+
+        // Loading: "loading" waits for the code, fonts and first scene frame (4 seconds at most), "quick" (you have
+        // been here before) only for the code, "off" (a link to a section, or reduced motion) for nothing. See lib/boot.ts.
+        var root = document.documentElement, seen = false;
+        try { seen = !!localStorage.getItem("seen"); } catch (e) {}
+        root.dataset.boot = matchMedia("(prefers-reduced-motion: reduce)").matches || location.hash.length > 1 ? "off" : seen ? "quick" : "loading";
+        // The scroll waits too; only wheel, touch and scroll keys are held, so the layout never shifts.
+        function hold(e) {
+          if (root.dataset.boot !== "loading" || (e.type === "keydown" && [" ", "PageDown", "PageUp", "End", "Home", "ArrowDown", "ArrowUp"].indexOf(e.key) < 0)) return;
+          e.preventDefault(); e.stopImmediatePropagation();
+        }
+        ["wheel", "touchmove", "keydown"].forEach(function (t) { window.addEventListener(t, hold, { passive: false, capture: true }); });
+        window.addEventListener("bootdone", function () { ["wheel", "touchmove", "keydown"].forEach(function (t) { window.removeEventListener(t, hold, { capture: true }); }); });
         document.querySelector('meta[name="theme-color"]').setAttribute("content", theme === "dark" ? "#0b0b0a" : "#f1efe9");
       })();
     </script>
+    <!-- The landing is also the loader: the logo is drawn here, before any code or font has arrived.
+         The logo's layout lives in this style block only, so the page and this first paint always agree. -->
+    <style>
+      html { background: #f1efe9; }
+      html[data-theme="dark"] { background: #0b0b0a; }
+      /* Room for the scrollbar from the start, so nothing shifts sideways when the page gets its height. */
+      html:is([data-boot="loading"], [data-boot="quick"]) { scrollbar-gutter: stable; }
+      .landing-mark { display: flex; align-items: flex-end; font-size: clamp(7.5rem, 30cqw, 26rem); line-height: 0; color: #0e0e0d; }
+      html[data-theme="dark"] .landing-mark { color: #f1efe9; }
+      .landing-mark svg { display: block; fill: currentColor; flex: none; }
+      .mark-r { width: .5063em; height: .66em; }
+      .mark-a { width: .492em; height: .73em; }
+      .landing-dot { position: relative; flex: none; width: .25em; height: .25em; margin: 0 .015em 0 .04em; border-radius: 50%; }
+      @media (max-width: 600px) { .landing-mark { font-size: 42cqw; } }
+      .landing, #boot { position: absolute; inset: 0; container-type: inline-size; display: grid; place-items: center; padding-bottom: 5svh; box-sizing: border-box; }
+      #boot { position: fixed; inset: 0 0 auto; height: 100svh; z-index: 3; pointer-events: none; }
+      /* A ring round the dot: an outline that fills with light as each part of the page arrives. */
+      .boot-ring { position: absolute; inset: 0; overflow: visible; transform: rotate(-90deg); transition: opacity .5s; }
+      #boot .boot-ring { fill: none; }
+      .boot-ring circle { stroke-width: 2.4; vector-effect: none; }
+      .boot-track { stroke: currentColor; opacity: .2; }
+      .boot-fill { stroke: #ff4d12; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc(100 - 100 * var(--boot, 0)); transition: stroke-dashoffset .45s cubic-bezier(.2, .8, .2, 1); }
+      .boot-glow { position: absolute; inset: 7%; border-radius: 50%; background: #ff4d12; opacity: calc(.12 + .6 * var(--boot, 0)); animation: boot-breathe 1.6s ease-in-out infinite alternate; transition: opacity .45s; }
+      @keyframes boot-breathe { from { transform: scale(.86); } to { transform: scale(1); } }
+      html:not([data-boot="loading"]) #boot :is(.boot-ring, .boot-glow) { opacity: 0; }
+      html[data-boot="off"] #boot { display: none; }
+      html[data-boot="done"] #boot svg[class^="mark"] { visibility: hidden; }
+      /* Until the hand-over, the page's own landing, hint and header wait. */
+      html:is([data-boot="loading"], [data-boot="quick"]) :is(.landing, .scroll-expand-hint, .site-header) { visibility: hidden; }
+      @media (prefers-reduced-motion: reduce) { #boot { display: none; } }
+    </style>
+    <noscript><style>#boot { display: none; }</style></noscript>
     <title>Romit Addagatla | AI Engineer</title>
     <meta name="description" content="Romit Addagatla, Python AI Engineer in Mumbai. Explore production multi-agent systems, RAG pipelines, autonomous agent workflows, semantic search, and REST APIs." />
     <link rel="canonical" href="https://romit-23.github.io/MyPortfolio/" />
     <link rel="icon" type="image/svg+xml" href="/MyPortfolio/favicon.svg" />
-    <script type="module" crossorigin src="/MyPortfolio/assets/index-DeAMVTRv.js"></script>
-    <link rel="stylesheet" crossorigin href="/MyPortfolio/assets/index-rSAc9yog.css">
+    <script type="module" crossorigin src="/MyPortfolio/assets/index-FXUUj_k_.js"></script>
+    <link rel="stylesheet" crossorigin href="/MyPortfolio/assets/index-Cw4gBxh7.css">
   </head>
   <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <path id="glyph-r" d="M0 660V0H232Q277.3 0 316.5 7.8Q355.7 15.7 386.8 31.7Q418 47.7 440 71.3Q462 95 473.7 126.5Q485.3 158 485.3 197.3Q485.3 226.3 476.5 255.2Q467.7 284 446.8 307.7Q426 331.3 389.5 346.8Q353 362.3 298.7 365.7V373.7Q354.7 377.3 388 397Q421.3 416.7 440.8 451.5Q460.3 486.3 473.3 536.7L506.3 660H406.7L381.7 549Q373 510.3 356.8 479.3Q340.7 448.3 309.3 430Q278 411.7 223.3 411.7H92V660ZM92 335.3H218.7Q302.3 335.3 346 305Q389.7 274.7 389.7 209.7Q389.7 144 348.3 111.3Q307 78.7 223.3 78.7H92Z" />
+      <path id="glyph-a" d="M12 730Q0 730 0 720Q0 711 16 707L32 704Q52 700 66.5 684.5Q81 669 94 641L393 16Q398 6 403 3Q408 0 412 0Q417 0 420.5 3Q424 6 424 16L435 650Q436 678 442 688.5Q448 699 467 704L480 707Q492 710 492 719Q492 730 475 730H310Q297 730 297 720Q297 709 317 707L337 705Q354 703 360.5 694Q367 685 367 663L365 508Q365 482 338 482H231Q205 482 192 508L127 642Q100 699 145 705L159 707Q174 709 174 719Q174 730 157 730ZM235 452H347Q364 452 364 435L362 162H357L226 435Q222 442 225 447Q228 452 235 452Z" />
+    </defs></svg>
+    <div id="boot" role="status" aria-label="Loading">
+      <div class="landing-mark">
+        <svg class="mark-r" viewBox="0 0 506.3 660" aria-hidden="true"><use href="#glyph-r" /></svg>
+        <span class="landing-dot"><span class="boot-glow"></span><svg class="boot-ring" viewBox="0 0 100 100" aria-hidden="true"><circle class="boot-track" cx="50" cy="50" r="48" /><circle class="boot-fill" cx="50" cy="50" r="48" pathLength="100" /></svg></span>
+        <svg class="mark-a" viewBox="0 0 492 730" aria-hidden="true"><use href="#glyph-a" /></svg>
+      </div>
+    </div>
     <div id="root"></div>
   </body>
 </html>

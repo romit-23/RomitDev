@@ -30,7 +30,7 @@ export default function Cursor({ disabled }: { disabled: boolean }) {
       if (!root.classList.contains("has-cursor")) { root.classList.add("has-cursor"); setActive(true); }
       sync(e.target as Element | null);
     };
-    // Scrolling moves the page under a still pointer (wheel, keys, the pinned gallery), and no
+    // Scrolling moves the page under a still pointer (wheel, keys, programmatic jumps), and no
     // pointermove fires, so re-check what is under the pointer once per frame while scrolling.
     const rescan = () => {
       if (frame || last.x < 0) return;

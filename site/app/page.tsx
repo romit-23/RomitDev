@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AnimatePresence, MotionConfig, motion, useReducedMotion, useScroll, useSpring, useTransform, useVelocity } from "motion/react";
+import { AnimatePresence, MotionConfig, motion, useReducedMotion, useScroll, useSpring } from "motion/react";
 import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, Check, Code2, Command, Copy, Download, Mail, Menu, Moon, Pause, Play, Search, Sun, X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import Cursor from "@/components/cursor";
-import DotGrid from "@/components/dot-grid";
-import RippleField from "@/components/ripple-field";
 import HeroExpand from "@/components/hero-expand";
+import OrbScene from "@/components/orb-scene";
 import ProjectDiagram, { Pulse } from "@/components/project-diagram";
 import Scramble from "@/components/scramble";
 import { Github, Linkedin } from "@/components/social-icons";
 import { lockScroll, scrollToId } from "@/lib/smooth";
+import { bootMounted } from "@/lib/boot";
 import { currentTheme, setTheme, useTheme } from "@/lib/theme";
 import { email, education, experience, links, profile, projects, resumeUrl, toolkit, type Project } from "./content";
 import { useScrollFX } from "./fx";
@@ -31,32 +31,10 @@ function useMotionPreference() {
   return hydrated && !!preference;
 }
 
-function useMedia(query: string) {
-  const [match, setMatch] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const on = () => setMatch(mq.matches);
-    on(); mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, [query]);
-  return match;
-}
-
-/**
- * Ripples only on the landing section (the logo zoom and the hero), with the original look; elsewhere
- * they don't start and fade out at its edge. Once the zoom has opened into the hero, rings are 30% smaller.
- */
-const heroOpen = () => document.querySelector<HTMLElement>("#home .scroll-expand-frame")?.dataset.open === "true";
-const landingRipples = { selector: "#home", brushSize: () => (heroOpen() ? 98 : 140), tintAmount: 0.3, glint: 0.55, shadow: 0.1 };
-const outsideLanding = (x: number, y: number) => {
-  const r = document.getElementById("home")?.getBoundingClientRect();
-  return !r || x < r.left || x > r.right || y < r.top || y > r.bottom;
-};
-
-/** Section label: "(01) Selected work" in mono. */
-function Label({ index, children }: { index: string; children: ReactNode }) {
-  return <span className="label"><span className="label-index">({index})</span>{children}</span>;
-}
+/** "AGENTIC AI & ORCHESTRATION" → "Agentic AI & orchestration": labels read as sentences, acronyms kept. */
+const ACRONYM = /^(AI|ML|LLMs|APIs|MLOps)$/i;
+const CASED: Record<string, string> = { ai: "AI", ml: "ML", llms: "LLMs", apis: "APIs", mlops: "MLOps" };
+const sentence = (text: string) => text.split(" ").map((w, i) => (ACRONYM.test(w) ? CASED[w.toLowerCase()] : i ? w.toLowerCase() : w[0] + w.slice(1).toLowerCase())).join(" ");
 
 /* ------------------------------------------------------------------ */
 /* Header                                                              */
@@ -77,7 +55,7 @@ function ThemeToggle() {
 function Header({ onPalette, still }: { onPalette: () => void; still: boolean }) {
   const [menu, setMenu] = useState(false), [tone, setTone] = useState("light"), [active, setActive] = useState(""), [isMac, setIsMac] = useState(false);
   useEffect(() => { setIsMac(/Mac|iPhone|iPad/.test(navigator.userAgent)); }, []);
-  // The header reads the tone of whichever section sits under it, so it inverts over dark bands.
+  // The header reads the tone of whichever section sits under it (every section is "light" on the sphere world).
   useEffect(() => {
     const toneIO = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) setTone((e.target as HTMLElement).dataset.tone || "light"); }), { rootMargin: "-36px 0px -96% 0px" });
     const navIO = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) setActive(e.target.id); }), { rootMargin: "-20% 0px -60% 0px" });
@@ -97,10 +75,10 @@ function Header({ onPalette, still }: { onPalette: () => void; still: boolean })
     <header className={`site-header tone-${menu ? "dark" : tone}`}>
       <a className="monogram" href="#home" onClick={() => setMenu(false)} aria-label="Romit Addagatla, home"><span>R</span><span className="monogram-dot" />A</a>
       <nav className={menu ? "main-nav menu-open" : "main-nav"} aria-label="Main navigation" id="main-navigation">
-        {nav.map((item, i) => <a key={item.id} href={`#${item.id}`} className={active === item.id ? "is-active" : ""} aria-current={active === item.id ? "location" : undefined} onClick={() => setMenu(false)}>
-          <span className="nav-num" aria-hidden="true">0{i + 1}</span><Scramble text={item.label} disabled={still} />
+        {nav.map(item => <a key={item.id} href={`#${item.id}`} className={active === item.id ? "is-active" : ""} aria-current={active === item.id ? "location" : undefined} onClick={() => setMenu(false)}>
+          <Scramble text={item.label} disabled={still} />
         </a>)}
-        <a className="menu-only" href="#contact" onClick={() => setMenu(false)}><span className="nav-num" aria-hidden="true">05</span>Contact</a>
+        <a className="menu-only" href="#contact" onClick={() => setMenu(false)}>Contact</a>
       </nav>
       <div className="header-actions">
         <ThemeToggle />
@@ -177,22 +155,24 @@ function Hero({ still, ready }: { still: boolean; ready: boolean }) {
   return (
     <div className="hero">
       <div className="wrap hero-inner">
-        <motion.div className="hero-meta" {...fade(0.05)}>
-          <span><i className="live-dot" />{profile.role}</span>
-          <span>{profile.location}</span>
-          <a href="#experience">Currently at {profile.current}<ArrowUpRight size={13} aria-hidden="true" /></a>
-        </motion.div>
-        <h1 className="hero-name" aria-label={profile.name}>
-          <span className="line" aria-hidden="true"><span className="sans"><Letters text="Romit" delay={0.15} still={still} ready={ready} /></span></span>
-          <span className="line line-2" aria-hidden="true"><span className="serif"><Letters text="Addagatla" delay={0.35} still={still} ready={ready} /></span><motion.span className="hero-stop" initial={still ? false : { scale: 0 }} animate={{ scale: ready ? 1 : 0 }} transition={still ? { duration: 0 } : { duration: 0.6, ease, delay: 0.95 }} /></span>
-        </h1>
-        <div className="hero-foot">
+        <div className="hero-top">
+          <h1 className="hero-name" aria-label={profile.name}>
+            <span className="line" aria-hidden="true"><span className="sans"><Letters text="Romit" delay={0.15} still={still} ready={ready} /></span></span>
+            <span className="line line-2" aria-hidden="true"><span className="serif"><Letters text="Addagatla" delay={0.35} still={still} ready={ready} /></span></span>
+          </h1>
           <motion.p className="hero-desc" {...fade(0.8)}>{profile.heroLines[0]}<br />{profile.heroLines[1]}</motion.p>
           <motion.div className="hero-ctas" {...fade(0.9)}>
-            <a href="#work" className="btn btn-signal" data-cursor="Scroll"><span>Explore my work</span><ArrowDown size={17} aria-hidden="true" /></a>
-            <a href={resumeUrl} download className="btn btn-line" data-cursor="PDF"><Download size={17} aria-hidden="true" /><span>Download resume</span></a>
+            <a href="#work" className="btn btn-signal" data-cursor="Scroll"><span>Explore my work</span><ArrowDown size={16} aria-hidden="true" /></a>
+            <a href={resumeUrl} download className="btn btn-line" data-cursor="PDF"><Download size={16} aria-hidden="true" /><span>Download resume</span></a>
+          </motion.div>
+        </div>
+        <div className="hero-foot">
+          <motion.div className="hero-meta" {...fade(1)}>
+            <span>{profile.role}</span>
+            <span>{profile.location}</span>
           </motion.div>
           <motion.a href="#about" className="scroll-cue" aria-label="Scroll to about" {...fade(1)}><span className="scroll-line" /><span>Scroll</span></motion.a>
+          <motion.div className="hero-meta hero-now" {...fade(1)}><a href="#experience">Currently at {profile.current}<ArrowUpRight size={13} aria-hidden="true" /></a></motion.div>
         </div>
       </div>
     </div>
@@ -200,17 +180,14 @@ function Hero({ still, ready }: { still: boolean; ready: boolean }) {
 }
 
 function Marquee({ still }: { still: boolean }) {
-  const { scrollY } = useScroll();
-  const velocity = useVelocity(scrollY);
-  const skew = useSpring(useTransform(velocity, [-2500, 0, 2500], [7, 0, -7], { clamp: true }), { stiffness: 220, damping: 40 });
   const items = [...profile.specialties, ...profile.specialties];
   return (
-    <div className={`marquee ${still ? "is-paused" : ""}`} data-tone="dark" aria-label={`Specialties: ${profile.specialties.join(", ")}`}>
-      <motion.div className="marquee-skew" style={still ? undefined : { skewX: skew }}>
+    <div className={`marquee ${still ? "is-paused" : ""}`} data-tone="light" aria-label={`Specialties: ${profile.specialties.join(", ")}`}>
+      <div className="marquee-skew">
         <div className="marquee-track" aria-hidden="true">
-          {[0, 1].map(r => <div className="marquee-set" key={r}>{items.map((t, i) => <span key={i} className={i % 2 ? "serif" : ""}>{t}<i>✳</i></span>)}</div>)}
+          {[0, 1].map(r => <div className="marquee-set" key={r}>{items.map((t, i) => <span key={i} className={i % 2 ? "serif" : ""}>{t}<i /></span>)}</div>)}
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }
@@ -223,7 +200,7 @@ function About() {
   return (
     <section id="about" className="about" data-tone="light">
       <div className="wrap">
-        <div className="about-top"><Label index="01">About</Label><h2 className="about-hi">Hi, I’m <em>Romit.</em></h2></div>
+        <h2 className="title about-hi">Hi, I’m <em>Romit.</em></h2>
         <p className="statement">{profile.aboutLead}</p>
         <div className="about-grid">
           <p className="about-body">{profile.aboutBody}</p>
@@ -244,48 +221,38 @@ function About() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Work: horizontal gallery pinned while you scroll                    */
+/* Work: each project is a screen of its own, illustrated by the scene  */
 /* ------------------------------------------------------------------ */
 
-function ProjectPanel({ project, onOpen, onFocusPanel }: { project: Project; onOpen: (el: HTMLButtonElement) => void; onFocusPanel?: () => void }) {
+function ProjectScreen({ project, onOpen }: { project: Project; onOpen: (el: HTMLButtonElement) => void }) {
   return (
-    <article className="panel" onFocus={onFocusPanel}>
-      <div className="panel-copy">
-        <div className="panel-top"><span className="panel-num">{project.number}</span><span className="panel-cat">{project.category}</span></div>
+    <article className="project" id={`project-${project.id}`}>
+      <div className="project-copy">
+        <p className="project-kind">{sentence(project.category)}{"publication" in project && <span>Published at IEEE</span>}</p>
         <h3>{project.title}</h3>
-        <p className="panel-sub">{project.subtitle}</p>
-        <p className="panel-desc">{project.description}</p>
-        <div className="tags">{project.tags.map(t => <span key={t}>{t}</span>)}</div>
-        <div className="panel-actions">
+        <p className="project-sub">{project.subtitle}</p>
+        <p className="project-desc">{project.description}</p>
+        <p className="project-stack">{project.tags.join(", ")}</p>
+        <div className="project-actions">
           <button className="btn btn-signal" onClick={e => onOpen(e.currentTarget)} aria-label={`Explore ${project.title}`} data-cursor="Open"><span>Explore project</span><ArrowRight size={16} aria-hidden="true" /></button>
           <a className="btn btn-line" href={project.link} target="_blank" rel="noopener noreferrer" aria-label={`${project.title} source on GitHub`} data-cursor="GitHub"><Github size={16} /><span>Source</span></a>
-          {"publication" in project && <span className="ieee-badge"><BookOpen size={13} />IEEE published</span>}
         </div>
       </div>
-      <div className="panel-visual"><ProjectDiagram project={project} /></div>
     </article>
   );
 }
 
-function Work({ pinned, onOpen, onFocusPanel }: { pinned: boolean; onOpen: (p: Project, el: HTMLButtonElement) => void; onFocusPanel: (i: number) => void }) {
+function Work({ onOpen }: { onOpen: (p: Project, el: HTMLButtonElement) => void }) {
   return (
-    <section id="work" className="work" data-tone="dark">
-      <div className="wrap work-head">
-        <Label index="02">Selected work</Label>
-        <h2 className="title">Ideas, put to <em>work.</em></h2>
-        <p className="work-intro">Four projects across agentic AI, research tools, ML, and computer vision.</p>
-      </div>
-      {/* Structure stays identical in both modes so GSAP's pin wrapper never fights React. */}
-      <div className={pinned ? "gallery is-pinned" : "gallery"}>
-        <div className="gallery-stage">
-          <div className="gallery-track">
-            {projects.map((p, i) => <ProjectPanel key={p.id} project={p} onOpen={el => onOpen(p, el)} onFocusPanel={() => onFocusPanel(i)} />)}
-            <a className="panel-end" href={links.github} target="_blank" rel="noopener noreferrer" data-cursor="GitHub" onFocus={() => onFocusPanel(projects.length)} tabIndex={pinned ? undefined : -1} aria-hidden={pinned ? undefined : true}><span className="panel-end-label">More on GitHub</span><span className="panel-end-handle">romit-23</span><ArrowUpRight size={40} /></a>
-          </div>
-          <div className="gallery-progress" aria-hidden="true"><span className="gallery-count">01 / 0{projects.length}</span><div className="gallery-bar"><span /></div><span className="gallery-hint">Keep scrolling</span></div>
+    <section id="work" className="work" data-tone="light">
+      <div className="wrap">
+        <div className="work-head">
+          <h2 className="title">Ideas, put to <em>work.</em></h2>
+          <p className="work-intro">Four projects across agentic AI, research tools, ML, and computer vision.</p>
         </div>
+        {projects.map(p => <ProjectScreen key={p.id} project={p} onOpen={el => onOpen(p, el)} />)}
+        <a className="row-link github-row" href={links.github} target="_blank" rel="noopener noreferrer" data-cursor="GitHub"><Github size={18} /><span>Explore the code, architecture, and implementation on GitHub.</span><span className="row-link-meta">romit-23</span><ArrowUpRight size={18} /></a>
       </div>
-      <div className="wrap github-wrap"><a className="row-link github-row" href={links.github} target="_blank" rel="noopener noreferrer"><Github size={18} /><span>Explore the code, architecture, and implementation on GitHub.</span><span className="row-link-meta">romit-23</span><ArrowUpRight size={18} /></a></div>
     </section>
   );
 }
@@ -307,8 +274,7 @@ function Publication() {
     <section id="publication" className="publication" data-tone="light">
       <div className="wrap pub-grid">
         <div className="pub-copy">
-          <Label index="03">Published research</Label>
-          <h2 className="title">GuardNet<span className="signal">.</span></h2>
+          <h2 className="title">GuardNet</h2>
           <p className="pub-sub"><em>{g.subtitle}</em></p>
           <p className="pub-desc">{g.description}</p>
           <div className="pub-actions">
@@ -330,7 +296,7 @@ function Experience() {
   return (
     <section id="experience" className="experience" data-tone="light">
       <div className="wrap">
-        <div className="section-head"><Label index="04">Experience</Label><h2 className="title">Research to <em>real-world.</em></h2><p className="section-aside">Building, shipping, and refining AI systems in practice.</p></div>
+        <div className="section-head"><h2 className="title">Research to <em>real-world.</em></h2><p className="section-aside">Building, shipping, and refining AI systems in practice.</p></div>
         <ol className="xp">
           {experience.map(job => <li key={job.role} className="xp-row"><span className="xp-rule" aria-hidden="true" />
             <div className="xp-head">
@@ -352,14 +318,14 @@ function Experience() {
 
 function Toolkit() {
   return (
-    <section id="toolkit" className="toolkit" data-tone="dark">
+    <section id="toolkit" className="toolkit" data-tone="light">
       <div className="wrap">
-        <div className="section-head"><Label index="05">Toolkit</Label><h2 className="title">The stack behind <em>the systems.</em></h2></div>
+        <div className="section-head"><h2 className="title">The stack behind <em>the systems.</em></h2></div>
         <div className="stack">
           {toolkit.map(col => <div className="stack-col" key={col.id}>
             <h3>{col.name}</h3>
             {col.groups.map(g => <div className="stack-group" key={g.label}>
-              <span className="stack-label">{g.label}</span>
+              <span className="stack-label">{sentence(g.label)}</span>
               <div className="chips">{g.skills.map(s => <span key={s}>{s}</span>)}</div>
             </div>)}
           </div>)}
@@ -371,9 +337,8 @@ function Toolkit() {
 
 function Contact({ copied, copyError, onCopy }: { copied: boolean; copyError: boolean; onCopy: () => void }) {
   return (
-    <section id="contact" className="contact" data-tone="signal">
+    <section id="contact" className="contact" data-tone="light">
       <div className="wrap">
-        <Label index="06">Get in touch</Label>
         <h2 className="contact-title">Let’s make the next <em>connection.</em></h2>
         <a className="contact-email" href={`mailto:${email}`} data-cursor="Write"><span>{email}</span><ArrowUpRight aria-hidden="true" /></a>
         <div className="contact-actions">
@@ -397,12 +362,9 @@ export default function Home() {
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const reduce = useMotionPreference(), still = paused || reduce;
-  const wide = useMedia("(min-width: 1000px) and (min-height: 620px)");
-  // Ripples follow a hovering pointer; touch phones and tablets skip the WebGL layer entirely.
-  const finePointer = useMedia("(hover: hover) and (pointer: fine)");
   const rootRef = useRef<HTMLDivElement>(null);
-  const pinned = wide && !reduce;
-  const { focusPanel } = useScrollFX(rootRef, { pinned });
+  useScrollFX(rootRef);
+  useEffect(() => bootMounted(), []);
   // Smooth scroll pauses while the project sheet or quick search is open.
   useEffect(() => { if (!selected) return; lockScroll(true); return () => lockScroll(false); }, [selected]);
   useEffect(() => { if (!palette) return; lockScroll(true); return () => lockScroll(false); }, [palette]);
@@ -441,8 +403,7 @@ export default function Home() {
     <a className="skip-link" href="#main">Skip to content</a>
     <motion.div className="scroll-progress" style={{ scaleX: still ? scrollYProgress : progress }} aria-hidden="true" />
     <Cursor disabled={reduce} />
-    <DotGrid dotSize={3} gap={22} proximity={140} opacity={0.69} paused={still} intro={!still} />
-    {!reduce && finePointer && <RippleField still={still} skip={outsideLanding} zone={landingRipples} tintAmount={0} glint={0} shadow={0} />}
+    <OrbScene still={still} reduce={reduce} />
     <Header onPalette={() => setPalette(true)} still={still} />
     <CommandPalette open={palette} onOpenChange={setPalette} items={paletteItems} />
 
@@ -450,7 +411,7 @@ export default function Home() {
       <HeroExpand still={still} reduce={reduce}>{ready => <Hero still={still} ready={ready} />}</HeroExpand>
       <Marquee still={still} />
       <About />
-      <Work pinned={pinned} onOpen={(p, el) => { trigger.current = el; setSelected(p); }} onFocusPanel={focusPanel} />
+      <Work onOpen={(p, el) => { trigger.current = el; setSelected(p); }} />
       <Publication />
       <Experience />
       <Toolkit />
@@ -462,7 +423,7 @@ export default function Home() {
         <DialogPrimitive.Overlay className="overlay" />
         {selected && <DialogPrimitive.Content className="sheet" data-lenis-prevent onCloseAutoFocus={e => { e.preventDefault(); trigger.current?.focus(); }}>
           <div className="sheet-head">
-            <span className="label"><span className="label-index">({selected.number})</span>{selected.category}</span>
+            <span className="label">{sentence(selected.category)}</span>
             <DialogPrimitive.Close className="sheet-close" aria-label="Close"><X size={20} /></DialogPrimitive.Close>
           </div>
           <DialogPrimitive.Title className="sheet-title">{selected.title}</DialogPrimitive.Title>
@@ -480,7 +441,7 @@ export default function Home() {
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
 
-    <footer className="footer" data-tone="dark">
+    <footer className="footer" data-tone="light">
       <div className="wrap footer-row">
         <span>© {new Date().getFullYear()} {profile.name}</span>
         <div className="footer-actions">

@@ -37,11 +37,12 @@ try {
   const page = await context.newPage();
   watch(page);
   const response = await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => ['done', 'off'].includes(document.documentElement.dataset.boot), null, { timeout: 8000 });
   assert.equal(response.status(), 200);
   await page.getByRole('heading', { name: 'Romit Addagatla', level: 1, exact: true }).waitFor();
   await page.waitForTimeout(1500);
   assert.equal(await page.title(), 'Romit Addagatla | AI Engineer');
-  assert.equal(await page.locator('.panel').count(), 4);
+  assert.equal(await page.locator('.project').count(), 4);
   assert.equal(await page.locator('.xp-row').count(), 3);
   await page.screenshot({ path: shot('desktop-hero.png') });
 
@@ -61,35 +62,33 @@ try {
   for (const href of hrefs) assert(allowedLinks.has(href), `Unexpected external link: ${href}`);
   checks.push('Every external link is one of the original portfolio links');
 
-  // Pinned gallery: scrolling vertically moves the track sideways.
-  const gallery = page.locator('.gallery');
-  assert.equal(await gallery.evaluate(el => el.classList.contains('is-pinned')), true, 'Gallery pinned at 1440');
-  const galleryTop = await gallery.evaluate(el => el.getBoundingClientRect().top + scrollY);
-  const trackX = () => page.locator('.gallery-track').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41);
-  await page.evaluate(y => scrollTo(0, y), galleryTop + 1500);
-  await expect.poll(trackX).toBeLessThan(-500);
-  await page.screenshot({ path: shot('gallery.png') });
-  checks.push('Work gallery pins and scrolls horizontally');
+  // Work: each project is at least a screen tall, and the scene takes a different form for each.
+  for (const id of ['jobapply', 'research-reader', 'fraud', 'guardnet']) {
+    await page.evaluate(i => { const e = document.getElementById(i); scrollTo(0, e.getBoundingClientRect().top + scrollY); }, `project-${id}`);
+    assert(await page.locator(`#project-${id}`).evaluate(el => el.offsetHeight >= innerHeight), `${id} fills the screen`);
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: shot(`project-${id}.png`) });
+  }
+  checks.push('Work shows each project on a screen of its own');
 
-  // Cursor label follows scrolling: hover 'More on GitHub', wheel past it without moving the mouse.
-  const endTop = await page.evaluate(() => { const t = document.querySelector('.gallery-track'); const pin = document.querySelector('.gallery-stage').parentElement; return pin.getBoundingClientRect().top + scrollY + t.scrollWidth - innerWidth - 20; });
-  await page.evaluate(y => scrollTo(0, y), endTop);
+  // Cursor label follows scrolling: hover the GitHub row, wheel past it without moving the mouse.
+  await page.evaluate(() => { const e = document.querySelector('.github-row'); scrollTo(0, e.getBoundingClientRect().top + scrollY - innerHeight / 2); });
   await page.waitForTimeout(800);
-  const card = await page.locator('.panel-end').boundingBox();
+  const card = await page.locator('.github-row').boundingBox();
   await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
   await expect(page.locator('.cursor')).toHaveClass(/has-label/);
   for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, 300); await page.waitForTimeout(60); }
   await page.waitForTimeout(1200);
   await expect(page.locator('.cursor')).not.toHaveClass(/has-label/);
-  checks.push('Cursor label clears when scrolling moves the page away from the hovered card');
+  checks.push('Cursor label clears when scrolling moves the page away from the hovered row');
 
   await page.getByRole('navigation').getByRole('link', { name: 'Toolkit' }).click();
   await landed(page, 'toolkit');
   await page.getByRole('navigation').getByRole('link', { name: 'Work' }).click();
   await landed(page, 'work');
-  checks.push('Header links land each section just under the header (past the pinned gallery too)');
+  checks.push('Header links land each section just under the header');
 
-  // Project sheets: correct links, Escape closes, focus returns, keyboard focus brings panels into view.
+  // Project sheets: correct links, Escape closes, focus returns, keyboard focus brings projects into view.
   await page.evaluate(() => scrollTo(0, 0));
   for (const [title, link] of projects) {
     const trigger = page.getByRole('button', { name: `Explore ${title}`, exact: true });
@@ -112,7 +111,7 @@ try {
     await dialog.waitFor({ state: 'hidden' });
     await expect(trigger).toBeFocused();
   }
-  checks.push('Project sheets: links, IEEE link, Escape, focus return, focused panels scroll into view');
+  checks.push('Project sheets: links, IEEE link, Escape, focus return, focused projects scroll into view');
 
   // Quick search.
   await page.keyboard.press('Control+k');
@@ -191,22 +190,23 @@ try {
   }
   checks.push('Responsive at 1440, 1024, 768, 390 and 320 px; mobile navigation; sheet fits');
 
-  // Reduced motion: no loops, nothing hidden, gallery falls back to a vertical stack.
+  // Reduced motion: no loops, nothing hidden, no smooth scrolling.
   const reduced = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   const rp = await reduced.newPage();
   watch(rp);
   await rp.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await rp.waitForFunction(() => ['done', 'off'].includes(document.documentElement.dataset.boot), null, { timeout: 8000 });
   assert.equal(await rp.locator('.marquee-track').evaluate(el => getComputedStyle(el).animationName), 'none');
-  assert.equal(await rp.locator('.gallery').evaluate(el => el.classList.contains('is-pinned')), false);
   const hidden = await rp.locator('.hero-name .ch').evaluateAll(els => els.filter(el => new DOMMatrix(getComputedStyle(el).transform).m42 !== 0).length);
   assert.equal(hidden, 0, 'Hero letters rest in place under reduced motion');
   assert.equal(await rp.evaluate(() => document.documentElement.classList.contains('has-cursor')), false);
-  checks.push('Reduced motion: loops off, letters at rest, gallery stacked, native cursor kept');
+  checks.push('Reduced motion: loops off, letters at rest, native cursor kept');
 
   const darkCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
   const dp = await darkCtx.newPage();
   watch(dp);
   await dp.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await dp.waitForFunction(() => ['done', 'off'].includes(document.documentElement.dataset.boot), null, { timeout: 8000 });
   assert.equal(await dp.evaluate(() => document.documentElement.dataset.theme), 'dark', 'First visit follows the system dark setting');
   checks.push('First visit follows the system colour scheme');
 
@@ -215,9 +215,10 @@ try {
   const tp = await touch.newPage();
   watch(tp);
   await tp.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await tp.waitForFunction(() => ['done', 'off'].includes(document.documentElement.dataset.boot), null, { timeout: 8000 });
   assert.equal(await tp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
   assert.equal(await tp.evaluate(() => document.documentElement.classList.contains('has-cursor')), false);
-  // Let the panel finish sliding in before tapping (a real visitor sees it first).
+  // Let the page settle before tapping (a real visitor sees it first).
   const tapTarget = tp.getByRole('button', { name: 'Explore JobApply', exact: true });
   await tapTarget.scrollIntoViewIfNeeded();
   await tp.waitForTimeout(1500);

@@ -6,17 +6,16 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
  *
  * The first screen is a landing (`backdrop`, here the logo). One element inside it is marked
  * `data-expand-origin` (the logo's dot): scrolling zooms into that point. The landing scales up
- * around it and fades, while a circular window cut at the dot grows until the content (`children`,
- * here the hero) fills the screen. After a short hold the sticky stage lets go and the content
- * scrolls on with the page. Changes from the original, for this site:
+ * around it and fades, and the content (`children`, here the hero) comes up as the zoom ends. After a
+ * short hold the sticky stage lets go and the content scrolls on with the page. The dot itself is
+ * drawn by the scene behind the page (OrbScene): `onFrame` reports where it is and how far it has
+ * grown. Other changes from the original, for this site:
  * - Window scroll only, so it rides the page's Lenis smooth scroll (progress is applied directly, once per frame).
  * - The track height lives in CSS (`--se-length`), so the layout is final on first paint and
  *   GSAP ScrollTrigger measures the sections below it correctly.
- * - The zoom is exponential (constant perceived speed), and ends exactly when the window covers the
- *   farthest corner of the screen.
- * - `onReveal` fires once the window is wide enough to read the content (so it can play its intro).
- * - The window's paper fades out over the end of the zoom, so the page-wide dot grid behind the
- *   content shows through the opening hero rather than popping in when it is fully open.
+ * - The zoom is exponential (constant perceived speed), and ends when the dot would cover the farthest
+ *   corner of the screen.
+ * - `onReveal` fires as the content comes up (so it can play its intro).
  * - On touch screens, where scrolling is native rather than Lenis-smoothed, the zoom glides toward
  *   the scroll position instead of jumping to it, so a flick reads as a zoom, not a few big steps.
  * - Content up to a quarter-screen taller than the window gets a taller stage instead of losing the zoom.
@@ -36,9 +35,11 @@ type Props = {
   hint?: ReactNode;
   /** Called once, when the content is open enough to read (immediately when static). */
   onReveal?: () => void;
+  /** Called whenever the zoom moves: progress, and the dot's circle in screen pixels (null once open). */
+  onFrame?: (p: number, dot: { x: number; y: number; r: number } | null) => void;
   /** Called after the layout switches between the sticky track and the static fallback. */
   onLayout?: (active: boolean) => void;
-  /** Content scale at the start of the zoom (it grows to 1 as the window opens). */
+  /** Content scale at the start of the zoom (it grows to 1). */
   mediaZoom?: number;
   scrollDistance?: number; // in viewport heights, to open fully
   holdDistance?: number;   // in viewport heights, held open
@@ -47,14 +48,13 @@ type Props = {
 };
 
 export default function ScrollExpand({
-  children, backdrop, hint, onReveal, onLayout,
+  children, backdrop, hint, onReveal, onFrame, onLayout,
   mediaZoom = 0.55, scrollDistance = 1.3, holdDistance = 0.15, enabled = true, className = "",
 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const mediaRef = useRef<HTMLDivElement>(null);
-  const coverRef = useRef<HTMLDivElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
@@ -64,6 +64,8 @@ export default function ScrollExpand({
   onLayoutRef.current = onLayout;
   const onRevealRef = useRef(onReveal);
   onRevealRef.current = onReveal;
+  const onFrameRef = useRef(onFrame);
+  onFrameRef.current = onFrame;
 
   // Content a little taller than the screen (a laptop browser window with toolbars) keeps the zoom:
   // the stage grows by the overflow (`extra`), the landing stays one screen tall, and the rest of the
@@ -99,12 +101,11 @@ export default function ScrollExpand({
     const reveal = () => { if (!revealed) { revealed = true; onRevealRef.current?.(); } };
 
     const clear = () => {
-      frame.style.clipPath = ""; frame.style.backgroundColor = ""; mediaEl.style.transform = ""; mediaEl.style.transformOrigin = "";
+      frame.style.opacity = ""; frame.style.pointerEvents = ""; mediaEl.style.transform = ""; mediaEl.style.transformOrigin = "";
       back.style.transform = ""; back.style.opacity = ""; back.style.transformOrigin = "";
-      if (coverRef.current) coverRef.current.style.opacity = "";
       delete frame.dataset.open;
     };
-    if (!active) { clear(); stage.dataset.progress = "1"; frame.dataset.open = "true"; reveal(); return; }
+    if (!active) { clear(); stage.dataset.progress = "1"; frame.dataset.open = "true"; onFrameRef.current?.(1, null); reveal(); return; }
 
     // The zoom point (the dot), measured untransformed, relative to the stage.
     let ox = 0, oy = 0, r0 = 12, zoom = 40;
@@ -126,21 +127,19 @@ export default function ScrollExpand({
 
     const apply = (p: number) => {
       if (p >= 1) {
-        frame.style.clipPath = "none"; frame.style.backgroundColor = ""; mediaEl.style.transform = "";
+        frame.style.opacity = "1"; frame.style.pointerEvents = ""; mediaEl.style.transform = "";
+        onFrameRef.current?.(1, null);
         back.style.opacity = "0"; back.style.transform = `scale(${zoom})`;
-        if (coverRef.current) coverRef.current.style.opacity = "0";
       } else {
         // Exponential zoom: the same scroll distance always zooms by the same factor.
         const s = Math.exp(Math.log(zoom) * p);
-        frame.style.clipPath = `circle(${(r0 * s).toFixed(2)}px at ${ox.toFixed(1)}px ${oy.toFixed(1)}px)`;
+        frame.style.opacity = `${smoothstep(0.62, 0.9, p)}`;
+        frame.style.pointerEvents = p > 0.8 ? "" : "none";
         back.style.transform = `scale(${s})`;
-        // The landing has faded by now, so the window's paper can go and let the dot grid through.
-        frame.style.backgroundColor = `color-mix(in srgb, var(--paper) ${(100 * (1 - smoothstep(0.6, 0.95, p))).toFixed(1)}%, transparent)`;
-        back.style.opacity = `${1 - smoothstep(0.35, 0.75, p)}`;
+        onFrameRef.current?.(p, { x: ox, y: oy, r: r0 * s });
+        back.style.opacity = `${1 - smoothstep(0.3, 0.66, p)}`;
         const m = opts.current.mediaZoom + (1 - opts.current.mediaZoom) * smoothstep(0, 1, p);
         mediaEl.style.transform = `scale(${m})`;
-        // The window starts as the logo's orange dot and clears as it opens.
-        if (coverRef.current) coverRef.current.style.opacity = `${1 - smoothstep(0.04, 0.4, p)}`;
       }
       if (hintRef.current) {
         const gone = smoothstep(0, 0.1, p);
@@ -150,7 +149,7 @@ export default function ScrollExpand({
       stage.dataset.progress = p.toFixed(3);
       frame.dataset.open = p >= 1 ? "true" : "false";
       back.dataset.gone = p > 0.6 ? "true" : "false";
-      if (p >= 0.4) reveal();
+      if (p >= 0.66) reveal();
     };
 
     // Scroll distances are in screen heights; the stage itself can be taller (see `extra`).
@@ -205,7 +204,6 @@ export default function ScrollExpand({
           <div ref={backdropRef} className="scroll-expand-backdrop" aria-hidden="true">{backdrop}</div>
           <div ref={frameRef} className="scroll-expand-frame">
             <div ref={mediaRef} className="scroll-expand-media">{children}</div>
-            <div ref={coverRef} className="scroll-expand-cover" aria-hidden="true" />
           </div>
           {hint && active && <div ref={hintRef} className="scroll-expand-hint" aria-hidden="true">{hint}</div>}
         </div>
